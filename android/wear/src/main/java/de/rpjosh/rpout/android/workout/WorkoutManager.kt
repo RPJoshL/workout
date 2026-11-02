@@ -289,7 +289,7 @@ class WorkoutManager(private val typeId: Long) {
             }
         }
         
-        rpdbCommunication.startWorkout()
+        rpdbCommunication.startWorkout(type)
 
         // Create workout struct to sync against the server
         synchronized(dataLock) {
@@ -418,7 +418,7 @@ class WorkoutManager(private val typeId: Long) {
     /** Resumes the workout from a paused workout */
     suspend fun resume() {
         logger.log("i", "Resumed workout (#${gpsWorkout.id})")
-        rpdbCommunication.startWorkout()
+        rpdbCommunication.startWorkout(type)
 
         healthExerciseClient?.resumeExercise()
         phoneTracking.resumeExercise()
