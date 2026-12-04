@@ -110,6 +110,7 @@ dependencies {
 
     // Shared library between Android and Wear OS
     implementation project(":shared")
+    implementation libs.androidx.palette.ktx
     implementation libs.retrofit.converter.gson
 
     // Work manager

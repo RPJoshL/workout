@@ -21,6 +21,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,9 +31,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.wear.compose.foundation.pager.HorizontalPager
 import androidx.wear.compose.foundation.pager.rememberPagerState
@@ -47,15 +51,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
@@ -81,9 +86,9 @@ import androidx.wear.compose.material3.curvedText
 import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureAction
 import androidx.wear.compose.material3.onehandedgesture.oneHandedGesture
 import androidx.wear.compose.material3.onehandedgesture.rememberOneHandedGestureConfiguration
+import androidx.wear.compose.material3.ripple
 import com.google.android.horologist.annotations.ExperimentalHorologistApi
 import com.google.android.horologist.health.composables.ActiveDurationText
-import de.rpjosh.rpout.android.R
 import de.rpjosh.rpout.android.Singleton
 import de.rpjosh.rpout.android.activities.WearPreview
 import de.rpjosh.rpout.android.activities.main.WorkoutFinishedActivity
@@ -95,11 +100,16 @@ import de.rpjosh.rpout.android.activities.theme.overlayAmbient
 import de.rpjosh.rpout.android.activities.theme.text
 import de.rpjosh.rpout.android.activities.theme.textDarker
 import de.rpjosh.rpout.android.activities.theme.textHint
+import de.rpjosh.rpout.android.R
 import de.rpjosh.rpout.android.shared.models.ActivityType
 import de.rpjosh.rpout.android.shared.models.HeartRateZone
 import de.rpjosh.rpout.android.shared.models.DismissGestureActionTracking
+import de.rpjosh.rpout.android.shared.models.MediaControlType
 import de.rpjosh.rpout.android.shared.models.PrimaryGestureActionTracking
 import de.rpjosh.rpout.android.shared.models.WorkoutType
+import de.rpjosh.rpout.android.shared.music.MediaController
+import de.rpjosh.rpout.android.shared.music.PlayInfo
+import de.rpjosh.rpout.android.shared.music.SessionManager
 import de.rpjosh.rpout.android.shared.services.Logger
 import de.rpjosh.rpout.android.workout.State
 import de.rpjosh.rpout.android.workout.WorkoutManager
@@ -116,6 +126,9 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.parcelize.Parcelize
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 
 @Parcelize
 data class Notification(
@@ -146,6 +159,7 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
         const val BATTERY_LOW_THRESHOLD = 15
 
         const val INTENT_EXTRA_PAGE = "extra_page"
+        const val BROADCAST_SWITCH_TAB = "de.rpjosh.rpout.android.activities.main.workouttracking.SWITCH_TAB"
     }
 
     private val ambientObserver = AmbientLifecycleObserver(this, this)
@@ -171,6 +185,9 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
     private lateinit var batteryManager: BatteryManager
     private lateinit var vibrator: VibratorManager
     @Volatile private var lastVibratedForNotification = AtomicLong(0)
+
+    private val playInfo = mutableStateOf<PlayInfo?>(null)
+    private var mediaController: MediaController? = null
 
     private val notificationBroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -210,6 +227,14 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
         }
     }
 
+    private val switchTabBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.hasExtra(INTENT_EXTRA_PAGE)) {
+                requestedPage.intValue = intent.getIntExtra(INTENT_EXTRA_PAGE, 1)
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
 
@@ -217,7 +242,7 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
             vibrateForNotification()
             manager.requestOneTimeLocation(this)
         }
-        
+
         if (intent.hasExtra(INTENT_EXTRA_PAGE)) {
             requestedPage.intValue = intent.getIntExtra(INTENT_EXTRA_PAGE, 1)
         }
@@ -243,6 +268,7 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
         // Register broadcast receiver
         registerReceiver(notificationBroadcastReceiver, IntentFilter(BROADCAST_NOTIFICATION), RECEIVER_EXPORTED)
         registerReceiver(workoutStatusBroadcastReceiver, IntentFilter(BROADCAST_WORKOUT_STATE_UPDATE), RECEIVER_EXPORTED)
+        registerReceiver(switchTabBroadcastReceiver, IntentFilter(BROADCAST_SWITCH_TAB), RECEIVER_NOT_EXPORTED)
 
         // Check if workout manager is available
         val manager = WorkoutManager.workoutManager
@@ -265,6 +291,10 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
                     false
                 )
             )
+
+            if(settings.getMediaControlType() != MediaControlType.DISABLED) {
+                mediaController = SessionManager(this, Singleton.appController.injection.inject(Logger::class.java, arrayOf("Media"), false))
+            }
 
             scope.launch {
                 manager.start()
@@ -309,6 +339,7 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
                     manager = manager,
                     lastNotification = lastNotification.value,
                     requestedPage = requestedPage.intValue,
+                    playInfo = playInfo.value, mediaController = mediaController,
                     onStop = { onTrackingStop() },
                     onScreenLock = { onLockScreen() },
                     onPauseResume = { onPauseResume() },
@@ -380,6 +411,7 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
         lifecycle.removeObserver(ambientObserver)
         unregisterReceiver(notificationBroadcastReceiver)
         unregisterReceiver(workoutStatusBroadcastReceiver)
+        unregisterReceiver(switchTabBroadcastReceiver)
 
         super.onDestroy()
     }
@@ -399,6 +431,22 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
         }
 
         super.onResume()
+    }
+
+    override fun onStop() {
+        super.onStop()
+
+        mediaController?.unregister()
+    }
+
+    override fun onStart() {
+        super.onStart()
+
+        mediaController?.register {
+            runOnUiThread {
+                playInfo.value = it
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -465,6 +513,7 @@ class WorkoutTrackingActivity: ComponentActivity(), AmbientLifecycleObserver.Amb
 fun WorkoutTrackingScreen(
     isAmbient: Boolean, manager: WorkoutManager, lastNotification: Notification?,
     requestedPage: Int = -1,
+    playInfo: PlayInfo?, mediaController: MediaController?,
     onStop: () -> Unit, onScreenLock: () -> Unit, onPauseResume: () -> Unit,
     onNotificationRead: (id: Long) -> Unit,
 ) {
@@ -495,7 +544,12 @@ fun WorkoutTrackingScreen(
     }
 
     // Page state
-    val pagerState = rememberPagerState(initialPage = if(requestedPage > 0) requestedPage else 1) { 3 }
+    val activityType = ActivityType.fromInt(manager.type.id.toInt())
+    val hasDetailsPage = activityType in listOf(ActivityType.TYPE_PUMP_FOILING)
+    val pagerState = rememberPagerState(initialPage = if(requestedPage > 0) requestedPage else 1) {
+        if(hasDetailsPage && mediaController != null) 4
+        else 3
+    }
     
     // Handle requested page switch
     LaunchedEffect(requestedPage) {
@@ -535,6 +589,14 @@ fun WorkoutTrackingScreen(
                 else -> ""
             },
             onGesture = {
+                // Only execute gesture when media is playing currently
+                if(playInfo != null && mediaController != null && manager.type.mediaControlGestures == 1) {
+                    if(playInfo.isPlaying) mediaController.pause()
+                    else mediaController.play()
+
+                    return@oneHandedGesture
+                }
+
                 when (primaryGestureAction) {
                     PrimaryGestureActionTracking.PAUSE_RESUME -> {
                         onPauseResume()
@@ -618,10 +680,17 @@ fun WorkoutTrackingScreen(
                     Box {
                         when (index) {
                             0 -> WorkoutTrackActionTab(manager, onStop, { enableTouchLock() }, onPauseResume)
-                            1 -> WorkoutTrackMainTab(manager, lastNotification, onNotificationRead)
-                            2 -> when (ActivityType.fromInt(manager.type.id.toInt())) {
+                            1 -> WorkoutTrackMainTab(isAmbient, manager, playInfo, mediaController, isPageActive = pagerState.currentPage == index, lastNotification, onNotificationRead)
+                            2 -> when (activityType) {
                                 ActivityType.TYPE_PUMP_FOILING -> FoilingMetricsScreen(manager)
-                                else -> WorkoutTrackExtraTab()
+                                else -> {
+                                    if(mediaController != null) MediaPlayerScreen(playInfo, mediaController, isAmbient, isPageActive = pagerState.currentPage == index)
+                                    else WorkoutTrackExtraTab()
+                                }
+                            }
+                            3 -> {
+                                if(hasDetailsPage && mediaController != null) MediaPlayerScreen(playInfo, mediaController, isAmbient, isPageActive = pagerState.currentPage == index)
+                                else WorkoutTrackExtraTab()
                             }
                         }
 
@@ -698,12 +767,30 @@ fun IconButton(
 
 @OptIn(ExperimentalHorologistApi::class)
 @Composable
-fun WorkoutTrackMainTab(manager: WorkoutManager, notification: Notification?, onNotificationRead: (id: Long) -> Unit) {
+fun WorkoutTrackMainTab(
+    isAmbient: Boolean,
+    manager: WorkoutManager,
+    playInfo: PlayInfo?, mediaController: MediaController?,
+    isPageActive: Boolean,
+    notification: Notification?, onNotificationRead: (id: Long) -> Unit
+) {
     val scale = LocalConfiguration.current.screenScale()
     val speedText =  remember { derivedStateOf { manager.workoutData.getFormattedSpeed(manager.type.id) } }
 
+
+    val showMediaPlayer = playInfo != null && mediaController != null &&
+            manager.type.getMediaControlType() == MediaControlType.MAIN_SCREEN &&
+            LocalConfiguration.current.screenWidthDp >= 225
+
     // Right side heart rate indicator
-    Box(modifier = Modifier.padding(end = 3.dp, bottom = 2.dp)) {
+    Box(
+        modifier = Modifier
+            .padding(end = 3.dp, bottom = 2.dp)
+            .rotaryVolumeControl(
+                mediaController = mediaController,
+                isPageActive = isPageActive && showMediaPlayer
+            )
+    ) {
         HeartRateIndicator(manager)
 
         Column(
@@ -726,6 +813,10 @@ fun WorkoutTrackMainTab(manager: WorkoutManager, notification: Notification?, on
                 }
             )
 
+            if(showMediaPlayer) {
+                SongText(isAmbient, playInfo)
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy((-8).dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -741,19 +832,29 @@ fun WorkoutTrackMainTab(manager: WorkoutManager, notification: Notification?, on
                         hint = "km"
                     )
 
-                    notification?.let { NotificationBox(it, onNotificationRead) }
+                    if(notification != null && !notification.read) {
+                        NotificationBox(notification, onNotificationRead)
+                    } else if(showMediaPlayer) {
+                        MediaControlBox(isAmbient, playInfo, mediaController)
+                    } else if (notification != null) {
+                        NotificationBox(notification, onNotificationRead)
+                    }
 
                     TextWithHint(
                         modifier = Modifier.padding(end = if(manager.workoutData.heartRate.value.value < 100) 5.dp else 0.dp),
                         txt = manager.workoutData.heartRate.value.value.toString(),
                         color = manager.workoutData.heartRate.color.value,
-                        hint = "bpm"
+                        hint = "bpm",
+                        widthHintText = if(notification != null || showMediaPlayer) "122" else null
                     )
                 }
             }
 
             TextWithHint(
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(start = 6.dp),
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally).padding(start = 6.dp)
+                    .offset(y = if(showMediaPlayer) -(4).dp else 0.dp)
+                    .wrapContentHeight(align = Alignment.Top, unbounded = true),
                 txt = speedText.value,
                 hint = if (speedText.value.contains(":")) "min/km" else "km/h"
             )
@@ -788,14 +889,32 @@ fun TextWithHint(
     txt: String, hint: String,
     modifier: Modifier = Modifier,
     color: Color = text,
-    fontSize: TextUnit = 35.sp
+    fontSize: TextUnit = 35.sp,
+    /** Static text to measure the width. The elements min width will be set to this value */
+    widthHintText: String? = null
 ) {
     val scale = LocalConfiguration.current.screenScale()
+
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+
+    val minWidth = remember(scale, fontSize, widthHintText) {
+        if(widthHintText.isNullOrEmpty()) Dp.Unspecified
+
+        val style = TextStyle(
+            fontSize = fontSize * scale,
+            fontFamily = FontFamily(FontSourceSanseProSemibold),
+            letterSpacing = 0.2.sp
+        )
+
+        val width3DigitsPx = textMeasurer.measure(widthHintText ?: "", style).size.width
+        with(density) { width3DigitsPx.toDp() } + 2.dp
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy((-6).dp),
-        modifier = modifier
+        modifier = modifier.widthIn(min = minWidth)
     ) {
         Text(
             text = txt,
@@ -829,15 +948,28 @@ fun NotificationBox(notification: Notification, onNotificationClick: (id: Long) 
         if (notification.read) readColor else baseColor
     }
 
+    val scale = LocalConfiguration.current.screenScale()
+
     Box(
-        modifier = Modifier.size(22.dp).padding(top = 6.dp),
+        modifier = Modifier
+            .size(16.dp * scale * 2)
+            .padding(top = 6.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(
+                    bounded = false, // Box is little smaller than content
+                    radius = 16.dp * scale
+                ),
+            ) {
+                onNotificationClick(notification.id)
+            },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(8.dp)) {
+        Canvas(modifier = Modifier) {
             if(!notification.read) {
                 drawCircle(
                     color = color.copy(alpha = color.alpha - 0.2f),
-                    radius = 16.dp.toPx(),
+                    radius = 16.dp.toPx() * scale,
                     style = Stroke(width = 2.5.dp.toPx())
                 )
             }
@@ -847,10 +979,7 @@ fun NotificationBox(notification: Notification, onNotificationClick: (id: Long) 
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .wrapContentSize(unbounded = true)
-                .size(if(notification.read) 27.dp else 20.dp)
-                .clickable {
-                    onNotificationClick(notification.id)
-                }
+                .size((if(notification.read) 27.dp else 20.dp) * scale)
         ) {
             Icon(
                 modifier = Modifier.padding(2.dp),
@@ -860,6 +989,46 @@ fun NotificationBox(notification: Notification, onNotificationClick: (id: Long) 
             )
         }
     }
+}
+
+@Composable
+fun MediaControlBox(isAmbient: Boolean, playInfo: PlayInfo, mediaController: MediaController) {
+    val songColors = rememberSongColorScheme(
+        artworkData = playInfo.artworkData,
+        title = playInfo.title,
+        artist = playInfo.artist,
+    )
+
+    PlayPauseButton(
+        44.dp, playInfo, isAmbient, songColors,
+        onClick = {
+            if (playInfo.isPlaying) mediaController.pause()
+            else mediaController.play()
+        }
+    )
+}
+
+@Composable
+fun SongText(isAmbient: Boolean, playInfo: PlayInfo) {
+    val songColors = rememberSongColorScheme(
+        artworkData = playInfo.artworkData,
+        title = playInfo.title,
+        artist = playInfo.artist,
+    )
+
+    var text = playInfo.title
+    if(playInfo.artist.isNotEmpty() && !playInfo.artist.equals("Unbekannt") && (text + playInfo.artist).length < 29) {
+        text = playInfo.artist + " - " + playInfo.title
+    }
+
+    Text(
+        modifier = Modifier.fillMaxWidth(),
+        text = text,
+        textAlign = TextAlign.Center,
+        color = if (isAmbient) Color.White else songColors.primary,
+        fontSize = 14.sp,
+        maxLines = 1
+    )
 }
 
 @Composable
@@ -964,12 +1133,24 @@ fun WorkoutTrackActionTabPreview() {
 @Composable
 fun WorkoutTrackingPreview() {
     // Initialize dummy workout manager for tests
-    val manager = WorkoutManager.forPreview(totalKm = 22.56, heartRate = 122)
-    val notification = remember { mutableStateOf<Notification?>(Notification(0, false, R.drawable.battery_low, category = "batter")) }
+    val manager = WorkoutManager.forPreview(totalKm = 22.56, heartRate = 122, mediaControlType = MediaControlType.MAIN_SCREEN)
+    val notification = remember { mutableStateOf<Notification?>(Notification(0, true, R.drawable.battery_low, category = "batter")) }
+
+    val mediaPlayInfo = dummyPlayInfo()
+    val mediaController = DummyMediaController()
+
+    LaunchedEffect(Unit) {
+        while(true) {
+            manager.workoutData.heartRate.value.value += 1
+            delay(1.seconds)
+        }
+    }
 
     RPoutTheme {
         WorkoutTrackingScreen(
-            false, manager, notification.value, -1, {}, {}, {},
+            false, manager, notification.value, -1,
+            mediaPlayInfo, mediaController,
+            {}, {}, {},
             onNotificationRead = { notification.value = notification.value?.copy(read = !(notification.value?.read ?: false)) }
         )
     }

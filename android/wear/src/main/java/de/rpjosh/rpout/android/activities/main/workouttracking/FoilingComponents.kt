@@ -130,8 +130,9 @@ fun FoilingMetricsScreenPreview() {
 
     RPoutTheme {
         WorkoutTrackingScreen(
-            false, manager, null, 2, {},
-            {}, {}, {}
+            false, manager, null, 2,
+            null, null,
+            {}, {}, {}, {}
         )
     }
 }

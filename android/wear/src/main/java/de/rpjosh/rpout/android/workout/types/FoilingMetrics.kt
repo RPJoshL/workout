@@ -250,11 +250,11 @@ class FoilingMetrics(
     }
 
     private fun switchTab(page: Int) {
-        val intent = Intent(RPout.getAppContext(), WorkoutTrackingActivity::class.java).apply {
+        val intent = Intent(WorkoutTrackingActivity.BROADCAST_SWITCH_TAB).apply {
             putExtra(WorkoutTrackingActivity.INTENT_EXTRA_PAGE, page)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            setPackage(RPout.getAppContext().packageName)
         }
-        RPout.getAppContext().startActivity(intent)
+        RPout.getAppContext().sendBroadcast(intent)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

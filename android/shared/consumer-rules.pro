@@ -1,0 +1,1 @@
+-keep class de.rpjosh.rpout.android.shared.music.PlayInfo { *; }
