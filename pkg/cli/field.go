@@ -43,7 +43,7 @@ type cliField[T any] struct {
 // Fetches all the "cli" fields recursively from the given struct.
 // It returns all the fields in a tree structure.
 func getFields(structure any) []cliField[any] {
-	if reflect.ValueOf(structure).Kind() != reflect.Ptr {
+	if reflect.ValueOf(structure).Kind() != reflect.Pointer {
 		logger.Error("No pointer to struct given")
 		return make([]cliField[any], 0)
 	}
@@ -204,7 +204,7 @@ func (field *cliField[T]) setRootSetter() {
 }
 
 func (field *cliField[T]) setDisabledStatus(isRootDisabled bool) {
-	if disabler, ok := field.reflectValue.Addr().Interface().(FieldDisabler); ok {
+	if disabler, ok := reflect.TypeAssert[FieldDisabler](field.reflectValue.Addr()); ok {
 		field.disabled = isRootDisabled || disabler.IsFieldDisabled()
 
 		// Also disable all childs if the root is disabled

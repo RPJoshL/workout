@@ -60,13 +60,13 @@ func createWorkout(path string, conf Config) error {
 	}
 
 	// Everything ok
-	if res.StatusCode == 200 {
+	if res.StatusCode == http.StatusOK {
 		logger.Debug("Created workout")
 		return nil
 	}
 
 	// Workout already exists
-	if res.StatusCode == 409 {
+	if res.StatusCode == http.StatusConflict {
 		logger.Debug("Workout already exists: %s", path)
 		return nil
 	}

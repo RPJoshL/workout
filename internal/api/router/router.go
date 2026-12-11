@@ -184,7 +184,7 @@ func (router *Router) ParseAndCloneStruct(
 		if newValFieldDe.IsValid() && newValFieldDe.CanInterface() {
 			// Check if type is api endpointler (struct → no Pointer)
 			if newValFieldDe.Kind() == reflect.Struct {
-				if _, ok := newValFieldDe.Interface().(ApiRequest); ok {
+				if _, ok := reflect.TypeAssert[ApiRequest](newValFieldDe); ok {
 					newValFieldDe.Set(reflect.ValueOf(*apiReq))
 				} else if newValField.Type().Implements(reflect.TypeFor[ApiRequestler]()) {
 					newValField.Set(router.ParseAndCloneStruct(newValField, r, w, route, apiReq, ignoreFields))
@@ -201,7 +201,7 @@ func (router *Router) ParseAndCloneStruct(
 					continue
 				}
 
-				if _, ok := newValFieldInterfaced.Interface().(ApiRequest); ok {
+				if _, ok := reflect.TypeAssert[ApiRequest](newValFieldInterfaced); ok {
 					newValFieldDe.Set(reflect.ValueOf(*apiReq))
 				} else if newValFieldInterfaced.Type().Implements(reflect.TypeFor[ApiRequestler]()) {
 					newValField.Set(router.ParseAndCloneStruct(newValFieldInterfaced, r, w, route, apiReq, ignoreFields+ignore))

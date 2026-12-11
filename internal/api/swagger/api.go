@@ -52,7 +52,7 @@ func (a *Api) GetSwaggerFile(w http.ResponseWriter, request *http.Request) {
 
 	// Return content of file
 	w.Header().Set("Content-Type", "application/x-yaml")
-	w.WriteHeader(200)
+	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
 }
 
@@ -66,6 +66,6 @@ func (a *Api) GetSwaggerUI(w http.ResponseWriter, request *http.Request) {
 
 	// Return content of file
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(200)
+	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
 }

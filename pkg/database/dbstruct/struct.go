@@ -191,9 +191,7 @@ func (s ColumnSelector) parseField(val reflect.Type, level int, structField stri
 		rtcTbl = append(rtcTbl, tbl)
 	} else if level == 0 {
 		// For level 0 we search also for "embedded structs"
-		for i := range val.NumField() {
-			field := val.Field(i)
-
+		for field := range val.Fields() {
 			if s.isEmbeddedTableStruct(field.Type) {
 				tbll, err := s.parseField(field.Type, level+1, field.Name)
 				if err != nil {

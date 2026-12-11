@@ -28,7 +28,7 @@ templ: ## Runs the template generate command
 
 install-dev: ## Installs development tools needed to run this application
 	go install github.com/a-h/templ/cmd/templ@v0.3.906
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.2
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 	pkill templ || true
 	sudo cp ${HOME}/go/bin/templ /usr/bin
 	sudo cp ${HOME}/go/bin/golangci-lint /usr/bin

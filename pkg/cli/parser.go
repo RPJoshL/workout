@@ -117,7 +117,7 @@ func parse(root *cliField[any], args []string, entry *cliField[any], level int) 
 				// Try to get autocomplete values
 				if entry.isCompletion && nextPositionalField.completionFunction.IsValid() && i+1 == len(args) {
 					result := nextPositionalField.completionFunction.Call([]reflect.Value{entry.reflectValue.Addr().Elem().Addr(), reflect.ValueOf(args[i])})
-					if results, ok := result[0].Interface().([]string); ok {
+					if results, ok := reflect.TypeAssert[[]string](result[0]); ok {
 						printOptionsForAutocomplete(results, "-", true)
 						os.Exit(0)
 					} else {
@@ -175,7 +175,7 @@ func parse(root *cliField[any], args []string, entry *cliField[any], level int) 
 				// set the specified default value
 				if f.defaultValue != nil && *f.defaultValue != "~~~" {
 					// if the value is a pointer set the default value only when it is nil
-					if (f.reflectValue.Kind() != reflect.Ptr || f.reflectValue.IsNil()) && !contains(&usedParams, root.longKey+"."+f.longKey) {
+					if (f.reflectValue.Kind() != reflect.Pointer || f.reflectValue.IsNil()) && !contains(&usedParams, root.longKey+"."+f.longKey) {
 						if err := f.setValue(*f.defaultValue); err != nil {
 							root.printHelp(err.Error())
 							return -1
@@ -310,7 +310,7 @@ func parse(root *cliField[any], args []string, entry *cliField[any], level int) 
 					// Try to get autocomplete values
 					if entry.isCompletion && field.completionFunction.IsValid() && i+2 == len(args) {
 						result := field.completionFunction.Call([]reflect.Value{entry.reflectValue.Addr().Elem().Addr(), reflect.ValueOf(valAutoComplete)})
-						if results, ok := result[0].Interface().([]string); ok {
+						if results, ok := reflect.TypeAssert[[]string](result[0]); ok {
 							printOptionsForAutocomplete(results, "-", true)
 							os.Exit(0)
 						} else {
@@ -408,7 +408,7 @@ func (field *cliField[T]) printHelp(message string) {
 		rtc := field.help.Call([]reflect.Value{})
 		if len(rtc) >= 1 {
 			// The function did return a value. That means it returned a string value with delemiters
-			if str, ok := rtc[0].Interface().(string); ok {
+			if str, ok := reflect.TypeAssert[string](rtc[0]); ok {
 				// Trim all leading \n
 				trimmed := strings.Trim(str, "\n")
 				// Escape all "\|" with custom string

@@ -36,7 +36,7 @@ func StructToJSON(str any, fieldsToExclude, fieldsToShow []string) any {
 	}
 	if refl.Kind() == reflect.Slice && refl.Type().Elem().Kind() == reflect.Struct {
 		// Parse an array of struct
-		arr := []any{}
+		arr := make([]any, 0, refl.Len())
 		for i := range refl.Len() {
 			arr = append(arr, parseStruct(refl.Index(i), refl.Type().Elem(), fieldsToExclude, fieldsToShow, ""))
 		}

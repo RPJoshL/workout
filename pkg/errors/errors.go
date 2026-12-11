@@ -67,7 +67,7 @@ func (c DefaultConfig) HandlePanic(err any, trace string, w http.ResponseWriter,
 
 	// Log error and write header
 	logger.Error("Error: %s", fmt.Errorf("%s", err))
-	w.WriteHeader(500)
+	w.WriteHeader(http.StatusInternalServerError)
 	w.Header().Set("Connection", "close")
 
 	// Write debug trace

@@ -3,7 +3,7 @@ FROM docker.io/golang:1.26-alpine3.24
 # Install required dependencies
 ENV GOBIN=/usr/local/bin/
 RUN go install github.com/a-h/templ/cmd/templ@v0.3.906 && \
-    go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.2
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 # Add git with credentials to support private repositories in "go get"
 ENV GIT_SSH_COMMAND="ssh -i /run/secrets/giteaSshKey -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no"

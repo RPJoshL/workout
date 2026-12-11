@@ -8,6 +8,7 @@ linters:
     - err113
     - exhaustive
     - exhaustruct
+    - exhaustruct_v5
     - embeddedstructfieldcheck
     - forcetypeassert
     - forbidigo
@@ -18,6 +19,7 @@ linters:
     - goconst
     - godot
     - godox
+    - gomodguard # Deprecated
     - gosec
     - interfacebloat
     - ireturn
@@ -79,15 +81,14 @@ linters:
       checks: ["all"]
     gocyclo:
       min-complexity: 35
+    unqueryvet:
+      check-aliased-wildcard: false
   exclusions:
     rules:
       - path: _templ.go
         linters:
           - all
 
-      - linters:
-          - usestdlibvars
-        text: "can be replaced by http.Status"
       - linters:
           - staticcheck
         text: "ST1000: at least one file in a package should have a package comment"
@@ -97,13 +98,16 @@ linters:
         text: "ST1003:"
       - linters:
           - govet
-        text: "fieldalignment: struct"
+        text: "fieldalignment:"
       - linters:
           - errcheck
         source: "^\\s*defer\\s+"
       - linters:
           - errcheck
         source: "cmd\\.Wait.*"
+      - linters:
+        - modernize
+        text: "stringsbuilder:"
 
       - path: "_test.go"
         linters:

@@ -57,7 +57,7 @@ func WriteError(err error, w http.ResponseWriter, r *http.Request) {
 	logger.Debug("Unexpected server error for path '%s': %s", r.URL, err)
 
 	w.Header().Set("Content-Type", "text/plain")
-	w.WriteHeader(500)
+	w.WriteHeader(http.StatusInternalServerError)
 	_, e := w.Write([]byte("Internal Server error"))
 	logError("error", e)
 }

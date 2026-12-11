@@ -21,9 +21,9 @@ type Err struct {
 
 func (e *Err) Error(code int, description string, w http.ResponseWriter) {
 	// Make sure that body is always swapped
-	w.Header().Add("HX-Retarget", "#content")
-	w.Header().Add("HX-Reselect", "#content")
-	w.WriteHeader(500)
+	w.Header().Add("Hx-Retarget", "#content")
+	w.Header().Add("Hx-Reselect", "#content")
+	w.WriteHeader(http.StatusInternalServerError)
 
 	e.Render(e.error(code, description), "error.title", "error.description")
 }

@@ -2,6 +2,7 @@ package httprouter
 
 import (
 	"net/http"
+	"slices"
 )
 
 // Use appends the provided middlewares to the middleware stack.
@@ -19,8 +20,8 @@ func (r *Mux) wrappWithMiddlewares(handler http.HandlerFunc) http.HandlerFunc {
 
 		// Call all middlewares in sequence
 		var prevHandler http.Handler = handler
-		for i := len(allMiddlewares) - 1; i >= 0; i-- {
-			for a := len(*allMiddlewares[i]) - 1; a >= 0; a-- {
+		for i := range slices.Backward(allMiddlewares) {
+			for a := range slices.Backward(*allMiddlewares[i]) {
 				prevHandler = (*allMiddlewares[i])[a](prevHandler)
 			}
 		}

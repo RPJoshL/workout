@@ -132,7 +132,7 @@ func (a *Api) FinishOngoingWorkout(id int, workout *models.GpxFile) (*models.Wor
 
 	workout.Points = make([]models.GpxPoint, 0, len(details))
 	for _, d := range details {
-		workout.Points = append(workout.Points, workoutDetailsToGpxPoint(d))
+		workout.Points = append(workout.Points, workoutDetailsToGpxPoint(&d))
 	}
 
 	// Note: transaction is already committed inside function
@@ -172,7 +172,7 @@ func gpxPointToWorkoutDetails(p models.GpxPoint, id int) models.WorkoutDetails {
 	return rtc
 }
 
-func workoutDetailsToGpxPoint(d models.WorkoutDetails) models.GpxPoint {
+func workoutDetailsToGpxPoint(d *models.WorkoutDetails) models.GpxPoint {
 	rtc := models.GpxPoint{
 		Timestamp:    d.Time,
 		Lat:          float32(d.Latitude),

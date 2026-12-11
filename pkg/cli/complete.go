@@ -91,7 +91,7 @@ func printCurrentOptions(entry, _ *cliField[any], usedParams []string, currentIn
 	help := ""
 	if entry.help.IsValid() && entry.help.Type().NumOut() == 1 {
 		rtc := entry.help.Call([]reflect.Value{})
-		if str, ok := rtc[0].Interface().(string); ok {
+		if str, ok := reflect.TypeAssert[string](rtc[0]); ok {
 			help = str
 		}
 	}
@@ -114,7 +114,7 @@ outer:
 		// Validate if the fild should be used
 		if entry.completionOptionCheck.IsValid() {
 			rtc := entry.completionOptionCheck.Call([]reflect.Value{reflect.ValueOf(child.longKey)})
-			if shouldContain, ok := rtc[0].Interface().(bool); ok && !shouldContain {
+			if shouldContain, ok := reflect.TypeAssert[bool](rtc[0]); ok && !shouldContain {
 				continue outer
 			}
 		}

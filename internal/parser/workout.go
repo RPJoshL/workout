@@ -543,9 +543,7 @@ func (p *workoutParser) movingAverage(index int) value {
 	all = append(all, after...)
 
 	// And calculate average
-	heartrates := []int{}
-	elevation := []int{}
-	speed := []int{}
+	heartrates, elevation, speed := make([]int, 0, len(all)), make([]int, 0, len(all)), make([]int, 0, len(all))
 
 	// Build all data
 	for _, pp := range all {
