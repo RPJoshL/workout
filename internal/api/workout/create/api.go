@@ -104,6 +104,27 @@ func (a *Api) GetRouter() *router.Router {
 			a.ReProcessWorkoutApi,
 			router.Options{},
 		),
+		router.NewRoute(
+			"CreateOngoingWorkout",
+			"POST",
+			"/ongoing",
+			a.CreateOngoingWorkoutApi,
+			router.Options{IsApiEndpoint: true},
+		),
+		router.NewRoute(
+			"AddPointsToOngoingWorkout",
+			"PUT",
+			"/ongoing/{id}",
+			a.AddPointsToOngoingWorkoutApi,
+			router.Options{IsApiEndpoint: true},
+		),
+		router.NewRoute(
+			"FinishOngoingWorkout",
+			"POST",
+			"/ongoing/{id}/finish",
+			a.FinishOngoingWorkoutApi,
+			router.Options{IsApiEndpoint: true},
+		),
 	}
 
 	return &router.Router{
@@ -327,12 +348,18 @@ func (a *Api) CreateNewWorkoutApi(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	workout, err := a.CreateWorkoutByApi(gpxFile)
+	workout, err := a.CreateWorkoutByApi(gpxFile, nil)
 	if err != nil {
 		err.GetErrorStruct().Write(w, r)
 		return
 	}
 
+	a.writeWorkoutCreateResponse(workout, w, r)
+}
+
+// writeWorkoutCreateResponse enriches the created workout for details that are required by the clients
+// like the external API configuration
+func (a *Api) writeWorkoutCreateResponse(workout *models.Workout, w http.ResponseWriter, r *http.Request) {
 	externalAPIs, err := a.ExternalAPI.ResolveExternalAPIsForType(workout.TypeId)
 	if err != nil {
 		err.GetErrorStruct().Write(w, r)
@@ -387,4 +414,63 @@ func (a *Api) ReProcessWorkoutApi(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.WriteText(a.R().Tr.Get("workout.postProcessedSuccess"), 200, w)
+}
+
+func (a *Api) CreateOngoingWorkoutApi(w http.ResponseWriter, r *http.Request) {
+	workout := ongoingWorkout{}
+	if err := json.NewDecoder(r.Body).Decode(&workout); err != nil {
+		errors.BadRequest("").Log("Failed to decode body: %s", err, a).Write(w, r)
+		return
+	}
+
+	id, err := a.CreateOngoingWorkout(workout)
+	if err != nil {
+		err.GetErrorStruct().Log("Failed to create ongoing workout", err, a).Write(w, r)
+		return
+	}
+
+	response.WriteJson(id, 200, w)
+}
+
+func (a *Api) AddPointsToOngoingWorkoutApi(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		errors.BadRequest("Invalid workout id provided").Write(w, r)
+		return
+	}
+
+	points := []models.GpxPoint{}
+	if err := json.NewDecoder(r.Body).Decode(&points); err != nil {
+		errors.BadRequest("").Log("Failed to decode body: %s", err, a).Write(w, r)
+		return
+	}
+
+	if err := a.AddPointsToOngoingWorkout(id, points); err != nil {
+		err.GetErrorStruct().Log("Failed to add %d points to ongoing workout #%d", err, a, len(points), id).Write(w, r)
+		return
+	}
+
+	response.WriteText("", 200, w)
+}
+
+func (a *Api) FinishOngoingWorkoutApi(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		errors.BadRequest("Invalid workout id provided").Write(w, r)
+		return
+	}
+
+	workout := models.GpxFile{}
+	if err := json.NewDecoder(r.Body).Decode(&workout); err != nil {
+		errors.BadRequest("").Log("Failed to decode body: %s", err, a).Write(w, r)
+		return
+	}
+
+	createdWorkout, e := a.FinishOngoingWorkout(id, &workout)
+	if e != nil {
+		e.GetErrorStruct().Log("Failed to finish ongoing workout #%d", e, a, id).Write(w, r)
+		return
+	}
+
+	a.writeWorkoutCreateResponse(createdWorkout, w, r)
 }

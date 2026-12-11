@@ -3,6 +3,8 @@ package de.rpjosh.rpout.android.shared.api
 import de.rpjosh.rpout.android.shared.models.ApiKey
 import de.rpjosh.rpout.android.shared.models.ExternalApi
 import de.rpjosh.rpout.android.shared.models.GpsWorkout
+import de.rpjosh.rpout.android.shared.models.GpsWorkoutPoint
+import de.rpjosh.rpout.android.shared.models.OngoingWorkout
 import de.rpjosh.rpout.android.shared.models.Pai
 import de.rpjosh.rpout.android.shared.models.Step
 import de.rpjosh.rpout.android.shared.models.StepPostResult
@@ -41,9 +43,18 @@ interface RPoutAPI {
     @POST("/externalApi/upload/{workoutId}/{service}")
     fun uploadWorkoutToExternalApi(@Path("workoutId") workoutId: Long, @Path("service") service: String): Call<String>
 
-    // Workouts
+    // Create workout
     @POST("workout")
     fun postWorkout(@Body workout: GpsWorkout): Call<WorkoutSummary>
+
+
+    @POST("workout/ongoing")
+    fun createOngoingWorkout(@Body workout: OngoingWorkout): Call<Int>
+    @PUT("workout/ongoing/{id}")
+    fun addPointsToOngoingWorkout(@Body points: List<GpsWorkoutPoint>, @Path("id") id: Long): Call<Void>
+    @POST("workout/ongoing/{id}/finish")
+    fun finishOngoingWorkout(@Path("id") id: Long, @Body workout: GpsWorkout): Call<WorkoutSummary>
+
     @PUT("workout/{id1}/merge/{id2}")
     fun mergeWorkouts(@Path("id1") id1: Long, @Path("id2") id2: Long): Call<String>
 

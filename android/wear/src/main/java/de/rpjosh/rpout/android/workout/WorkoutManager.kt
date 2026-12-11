@@ -8,6 +8,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.media.MediaPlayer
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -51,7 +55,9 @@ import de.rpjosh.rpout.android.shared.models.GpsWorkout
 import de.rpjosh.rpout.android.shared.models.GpsWorkoutPoint
 import de.rpjosh.rpout.android.shared.models.WorkoutSummary
 import de.rpjosh.rpout.android.shared.models.WorkoutType
+import de.rpjosh.rpout.android.shared.config.GlobalConfiguration
 import de.rpjosh.rpout.android.shared.services.Logger
+import de.rpjosh.rpout.android.shared.services.SystemUtilsInterface
 import de.rpjosh.rpout.android.shared.services.Tr
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -96,6 +102,55 @@ class WorkoutManager(private val typeId: Long) {
     @Inject(parameters = [ "WorkoutManager" ])
     private lateinit var logger: Logger
     @Inject private lateinit var workoutController: WorkoutController
+    @Inject private lateinit var systemUtils: SystemUtilsInterface
+    @Inject private lateinit var globalConfig: GlobalConfiguration
+
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    @Synchronized
+    private fun registerConnectivityListener() {
+        if (networkCallback != null) return
+        try {
+            val cm = RPout.getAppContext().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+
+            networkCallback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    logger.log("d", "Network connection established. Pushing ongoing workout points...")
+
+                    Thread {
+                        try {
+                            if (::gpsWorkout.isInitialized && !gpsWorkout.isFinished) {
+                                workoutController.pushForOngoingWorkout(gpsWorkout)
+                            }
+                        } catch (ex: Exception) {
+                            logger.log("e", ex, "Failed to push points when network restored")
+                        }
+                    }.start()
+                }
+            }
+            cm.registerNetworkCallback(request, networkCallback!!)
+            logger.log("d", "Registered connectivity listener for ongoing workout")
+        } catch (ex: Exception) {
+            logger.log("e", ex, "Failed to register connectivity listener")
+        }
+    }
+
+    @Synchronized
+    private fun unregisterConnectivityListener() {
+        networkCallback?.let { callback ->
+            try {
+                val cm = RPout.getAppContext().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(callback)
+                logger.log("d", "Unregistered connectivity listener")
+            } catch (ex: Exception) {
+                logger.log("e", ex, "Failed to unregister connectivity listener")
+            }
+            networkCallback = null
+        }
+    }
 
     /** Workout type to track */
     lateinit var type: WorkoutType
@@ -234,7 +289,10 @@ class WorkoutManager(private val typeId: Long) {
         // Create workout struct to sync against the server
         synchronized(dataLock) {
             gpsWorkout = GpsWorkout(
-                type = typeId
+                type = typeId,
+                startTime = System.currentTimeMillis() / 1000,
+                useHighSamplingInterval = type.useHighSamplingInterval,
+                useDeviceData = healthSupportedCapabilities?.gps == false
             )
             gpsWorkout.id = workoutController.dao().insertGpsWorkout(gpsWorkout)
             logger.log("i", "Started workout (#${gpsWorkout.id})")
@@ -331,6 +389,7 @@ class WorkoutManager(private val typeId: Long) {
     suspend fun pause() {
         logger.log("i", "Paused workout (#${gpsWorkout.id})")
 
+        unregisterConnectivityListener()
         healthExerciseClient?.pauseExercise()
         phoneTracking.pauseExercise()
         typeTracker?.onPause()
@@ -372,6 +431,8 @@ class WorkoutManager(private val typeId: Long) {
     /** Stops the currently tracked workout */
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun stop(remote: Boolean = false) {
+        unregisterConnectivityListener()
+
         // This action should be controlled from the locale device
         if (remote) {
             RPout.getAppContext().sendBroadcast(
@@ -389,8 +450,6 @@ class WorkoutManager(private val typeId: Long) {
         gpsWorkout.endTime = System.currentTimeMillis() / 1000
         gpsWorkout.speedAvg = workoutSummary.speedAv
         gpsWorkout.distanceTotal = workoutSummary.distance
-        gpsWorkout.useDeviceData = healthSupportedCapabilities?.gps == false
-        gpsWorkout.useHighSamplingInterval = type.useHighSamplingInterval
 
         while (endChannel.tryReceive().isSuccess) {
             // Clear end channel so we have no messages
@@ -734,6 +793,23 @@ class WorkoutManager(private val typeId: Long) {
         Thread{
             workoutController.dao().insertGpsWorkoutPoints(filteredPoints)
             onStored?.let { it() }
+
+            val pendingCount = workoutController.dao().getUnuploadedWorkoutPointCount(gpsWorkout.id)
+            // Use a much lower threshold when we already created an ongoing workout
+            val threshold = workoutController.getEffectiveUploadThreshold(filteredPoints) / if(gpsWorkout.serverId != 0L) 5 else 2
+
+            if(!forceStore && pendingCount >= threshold) {
+                if (systemUtils.checkInternetConnection(false, globalConfig.user?.serverUrl ?: "")) {
+                    try {
+                        logger.log("d", "Internet connection available. Pushing points for ongoing workout #${gpsWorkout.id}...")
+                        workoutController.pushForOngoingWorkout(gpsWorkout)
+                    } catch (ex: Exception) {
+                        logger.log("e", ex, "Failed to push points for ongoing workout #${gpsWorkout.id}")
+                    }
+                } else {
+                    registerConnectivityListener()
+                }
+            }
         }.start()
 
         return true
@@ -1040,6 +1116,8 @@ class WorkoutManager(private val typeId: Long) {
      */
     suspend fun shutdownExercise() {
         try {
+            unregisterConnectivityListener()
+
             // It's fine when no workout is currently tracked (already finished inside stop())
             try { healthExerciseClient?.endExercise() } catch(_: Exception){}
             healthExerciseClient = null
@@ -1145,6 +1223,7 @@ class WorkoutManager(private val typeId: Long) {
             ActivityType.TYPE_PUMP_FOILING.ordinal -> ExerciseType.SURFING
             // Strength training should also track steps. So we don't use the type STRENGTH_TRAINING
             ActivityType.TYPE_STRENGTH_TRAINING.ordinal -> ExerciseType.HIGH_INTENSITY_INTERVAL_TRAINING
+            ActivityType.TYPE_ICE_SKATING.ordinal -> ExerciseType.ICE_SKATING
             // Default to running for other (not explicitly supported) types because it supports all features
             else -> ExerciseType.RUNNING
         }

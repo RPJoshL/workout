@@ -104,11 +104,19 @@ div.action-container {
 .workout-table {
 
 	svg.workout-symbol {
+		&.ongoing {
+			color: var(--accent-orange);
+		}
+
 		width: 1.9rem;
 		height: 1.9rem;
 	}
 
 	td.name {
+		.ongoing a {
+			color: var(--accent-orange);
+		}
+
 		span[data-tooltip]::after {
 			color: var(--main-fg-color);
 			border: 1px solid var(--border-color);
@@ -165,6 +173,10 @@ div.workout-info-list {
 				gap: .4rem;
 
 				.workout-symbol {
+					&.ongoing {
+						color: var(--accent-orange);
+					}
+
 					width: 2.5rem;
 					height: 2.5rem;
 				}

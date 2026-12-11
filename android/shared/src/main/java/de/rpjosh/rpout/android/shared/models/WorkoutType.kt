@@ -152,9 +152,10 @@ enum class ActivityType {
     TYPE_SKATEBOARDING,
     TYPE_VOLLEYBALL,
     TYPE_PUMP_FOILING,
-    TYPE_STRENGTH_TRAINING;
+    TYPE_STRENGTH_TRAINING,
+    TYPE_ICE_SKATING;
 
     companion object {
-        fun fromInt(value: Int) = entries.first { it.ordinal == value }
+        fun fromInt(value: Int): ActivityType = entries.firstOrNull { it.ordinal == value } ?: TYPE_UNKNOWN
     }
 }

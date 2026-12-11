@@ -119,6 +119,10 @@
 		font-size: 1.05rem;
 		box-sizing: border-box;
 
+		.ongoing {
+			color: var(--accent-orange);
+		}
+
 		/* Use a flex for header to */
 		.header-row {
 			display: flex;

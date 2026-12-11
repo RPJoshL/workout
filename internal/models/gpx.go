@@ -18,6 +18,9 @@ type GpxFile struct {
 
 	// Whether to use a higher sampling rate for downsampling (3s vs 6s)
 	HigherSamplingRate bool `json:"useHighSamplingInterval"`
+
+	// Only used internal to provide a fixed workout ID
+	Id int `json:"-"`
 }
 
 // DeviceData contains additional data that were tracked and calculated

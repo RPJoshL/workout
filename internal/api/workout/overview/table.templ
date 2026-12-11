@@ -272,7 +272,14 @@ script stopAndHandleMergePropagination() {
 			el.addEventListener("click", onClick)
 		})
 	}, 100)
+}
 
+func withWorkoutState(base string, workout *models.Workout) string {
+	if workout.State == models.WorkoutStateOngoing {
+		base += " ongoing"
+	}
+
+	return base
 }
 
 templ (a *Api) tableData(data *TableData) {
@@ -330,11 +337,11 @@ templ (a *Api) tableData(data *TableData) {
 				@table.SelectCheckbox()
 
 				<td class="center">
-					@a.R().Comp.Icons.GetWorkoutSymbolById(workout.TypeId, "workout-symbol")
+					@a.R().Comp.Icons.GetWorkoutSymbolById(workout.TypeId, withWorkoutState("workout-symbol", &workout))
 				</td>
 
 				<td class="name">
-					@a.R().Tmpl.ModalSpan("tt", "workout.details", fmt.Sprintf("/workout/%d", workout.Id)) {
+					@a.R().Tmpl.ModalSpan(withWorkoutState("", &workout), "workout.details", fmt.Sprintf("/workout/%d", workout.Id)) {
 						<a class="workout-navigation-child" data-id={fmt.Sprintf("%d", workout.Id)} href={fmt.Sprintf("/workout/%d", workout.Id)}>
 							{workout.Name}
 						</a>
@@ -557,11 +564,11 @@ templ (a *Api) ListData(data *TableData) {
 				<span class="workout-navigation-child" data-id={fmt.Sprintf("%d", workout.Id)}>
 					<div class="header">
 						<div class="content">
-							@a.R().Comp.Icons.GetWorkoutSymbolById(workout.TypeId, "workout-symbol")
+							@a.R().Comp.Icons.GetWorkoutSymbolById(workout.TypeId, withWorkoutState("workout-symbol", &workout))
 							
 							<div class="header">
 								<div class="name-location">
-									<span class="name"> {workout.Name} </span>
+									<span class={withWorkoutState("name", &workout) }> {workout.Name} </span>
 									if workout.Country != "" {
 										<img class="country-flag" src={fmt.Sprintf("/static/img/svg/country-flags/%s.svg", workout.Country)} />
 									}

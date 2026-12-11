@@ -114,6 +114,7 @@ workout:
   search: Suchen
   reset: Zurücksetzen
   showHiddenTags: Zeige versteckte Tags mit an
+  showOngoingWorkouts: Zeige aktuell laufende Workouts an
 
   # Edit form
   edit: "Bearbeiten"

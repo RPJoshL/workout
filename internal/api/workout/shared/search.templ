@@ -189,6 +189,15 @@ templ WorkoutSearch(
 				</label>
 			</span>
 
+			<span class="row line">
+				<label>
+					<input 
+						name="showOngoingWorkouts" type="checkbox" value="1" checked?={defaultValues.ShowOngoingWorkouts}
+					/>
+					{r.Tr.Get("workout.showOngoingWorkouts")}
+				</label>
+			</span>
+
 			<div class="flex-break"> </div>
 
 			for _, in := range hiddenInput {

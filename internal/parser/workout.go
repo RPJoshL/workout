@@ -224,6 +224,9 @@ func Workout(workout *models.GpxFile, user *models.User, db *dbutils.Db, paiScor
 	parser.useSpeedDeviceData = workout.UseDeviceData && speedDataPoints > 3 && speedDataPoints > len(workout.Points)/6
 
 	rtc := &models.Workout{
+		// The ID is only set for an ongoing workout where
+		// the workout header already exists within the database
+		Id:     workout.Id,
 		TypeId: workout.Type,
 		UserId: user.Id,
 		Start:  workout.Points[0].Timestamp,

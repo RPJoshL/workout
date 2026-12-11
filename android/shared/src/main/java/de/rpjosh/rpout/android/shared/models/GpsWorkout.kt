@@ -6,13 +6,11 @@ import androidx.room.ForeignKey
 import androidx.room.Ignore
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
-import androidx.room.util.TableInfo
 import de.rpjosh.rpout.android.shared.helper.TimeHelper
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Instant
 import java.time.LocalDateTime
-import java.util.Collections
 import java.util.TimeZone
 
 @Entity(tableName = "gpsWorkout")
@@ -47,15 +45,14 @@ data class GpsWorkout(
     @ColumnInfo(defaultValue = "0")
     var distanceTotal: Int = 0,
 
-
     @ColumnInfo(defaultValue = "0")
     var useDeviceData: Boolean = false,
     @ColumnInfo(defaultValue = "0")
     var useHighSamplingInterval: Boolean = false,
-) {
+
     @Ignore
     var points: MutableList<GpsWorkoutPoint> = arrayListOf()
-}
+)
 
 @Entity(
     tableName = "gpsWorkoutStep",
@@ -85,11 +82,17 @@ data class GpsWorkoutPoint(
     var longitude: Float,
     var horizontalAccuracy: Float? = null,
     var heartRate: Int,
+    /** Heart rate from an external sensor (will be preferred over the internal one) */
+    var heartRateExternal: Int? = null,
     var steps: Int,
     @ColumnInfo(defaultValue = "0")
     var totalDistance: Int = 0,
     @ColumnInfo(defaultValue = "0")
     var speed: Int = 0,
+
+    /** Whether the workout point was already uploaded to an ongoing workout */
+    @ColumnInfo(defaultValue = "0")
+    var uploaded: Boolean = false,
 
     /** Unix timestamp (in milliseconds) from which root point was mainly filled. It's only used internally  */
     @ColumnInfo(defaultValue = "0")
@@ -159,3 +162,8 @@ class ShortArrayConverter {
                 }
             }
 }
+
+data class OngoingWorkout(
+    val type: Long,
+    val startTime: String,
+)

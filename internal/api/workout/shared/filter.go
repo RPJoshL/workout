@@ -30,9 +30,10 @@ type WorkoutFilter struct {
 	Radius         int    `query:"radius"`
 	RadiusOperator string `query:"radiusOperator"`
 
-	City           int    `query:"city"`
-	DateRange      string `query:"dateRange"`
-	ShowHiddenTags bool   `query:"showHiddenTags"`
+	City                int    `query:"city"`
+	DateRange           string `query:"dateRange"`
+	ShowHiddenTags      bool   `query:"showHiddenTags"`
+	ShowOngoingWorkouts bool   `query:"showOngoingWorkouts"`
 }
 
 // ValidateFilterOperator checks if the provided filter operator
@@ -77,6 +78,10 @@ func ApplyFilter(filter *WorkoutFilter, sel *dbstruct.Query) errors.Error {
 				   AND t.id NOT IN (%s)
 				) = 0`, operators.String(),
 		), placeholders...).Add()
+	}
+
+	if !filter.ShowOngoingWorkouts {
+		sel.Where().Column(models.Workout_State, "=", models.WorkoutStateFinished).Add()
 	}
 
 	// Date range

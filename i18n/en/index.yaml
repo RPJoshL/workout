@@ -115,6 +115,7 @@ workout:
   search: Search
   reset: Reset
   showHiddenTags: Show hidden tags
+  showOngoingWorkouts: Show ongoing workouts
 
   # Edit form
   edit: "Edit"

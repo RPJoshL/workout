@@ -49,7 +49,7 @@ func (a *Api) GetWorkoutNewEditData(existingWorkout int) (work *workoutNewEditDa
 
 // CreateWorkoutByApi creates a new workout by the provided GPX file
 // and returns the header of the created workout
-func (a *Api) CreateWorkoutByApi(file models.GpxFile) (*models.Workout, errors.Error) {
+func (a *Api) CreateWorkoutByApi(file models.GpxFile, trans *dbutils.Db) (*models.Workout, errors.Error) {
 	if file.Type != 0 {
 		// Validate type
 		if err := a.validateType(file.Type); err != nil {
@@ -88,9 +88,12 @@ func (a *Api) CreateWorkoutByApi(file models.GpxFile) (*models.Workout, errors.E
 	workout.Name = a.getTypeName(workout.TypeId)
 
 	// To make sure we insert the workout and its details atomically
-	trans, err := a.R().Db.NewTransaction()
-	if err != nil {
-		return nil, errors.InternalError().Log("Failed to create DB transaction", err, a)
+	if trans == nil {
+		var err error
+		trans, err = a.R().Db.NewTransaction()
+		if err != nil {
+			return nil, errors.InternalError().Log("Failed to create DB transaction", err, a)
+		}
 	}
 
 	if err := a.isDuplicate(trans, workout, 0); err != nil {
@@ -334,6 +337,7 @@ func (a *Api) getDuplicates(workout *models.Workout, db *dbutils.Db) (existingwo
 	sel.Where().Column(models.Workout_UserId, "=", workout.UserId).Add()
 	sel.Where().Column(models.Workout_Start, ">=", workout.Start.Add(-2*time.Minute)).Add()
 	sel.Where().Column(models.Workout_Start, "<=", workout.End.Add(2*time.Minute)).Add()
+	sel.Where().Column(models.Workout_State, "=", models.WorkoutStateFinished).Add()
 
 	// Return the oldest workout first so we get a correct existing workout ID and not the previously inserted one
 	sel.OrderBy("", models.Workout_Start, "ASC")

@@ -58,6 +58,14 @@ interface WorkoutDao {
     @Insert
     fun insertGpsWorkoutPoints(gpsWorkoutPoint: List<GpsWorkoutPoint>)
 
+    @Query("UPDATE gpsWorkoutStep SET uploaded = 1 WHERE id IN (:ids)")
+    fun setWorkoutPointsUploaded(ids: List<Long>)
+
+    @Query("SELECT * FROM gpsWorkoutStep WHERE workoutId = :workoutId AND uploaded = 0")
+    fun getUnuploadedWorkoutPoints(workoutId: Long): List<GpsWorkoutPoint>
+    @Query("SELECT COUNT(*) FROM gpsWorkoutStep WHERE workoutId = :workoutId AND uploaded = 0")
+    fun getUnuploadedWorkoutPointCount(workoutId: Long): Int
+
     @Query("UPDATE gpsWorkout SET isFinished = 1 WHERE isFinished = 0")
     fun finishAllWorkouts()
 }

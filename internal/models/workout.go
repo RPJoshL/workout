@@ -88,6 +88,11 @@ func (s SamplingLevel) Seconds() int {
 	return 6
 }
 
+const (
+	WorkoutStateFinished int = iota
+	WorkoutStateOngoing
+)
+
 type Workout struct {
 	// Unique ID of the workout
 	Id int `json:"id" dbColumn:"Column:id,AutoIncrement,PrimaryKey"`
@@ -137,7 +142,9 @@ type Workout struct {
 	// Internal ID of the workout on the pumpfoil.org server
 	PumpfoilorgSync null.String `json:"pumpfoilorgSync" dbColumn:"Column:pumpfoilorg_sync,DefaultValue"`
 	// Internal ID of the workout on the strava server
-	StravaSync     null.String      `json:"stravaSync" dbColumn:"Column:strava_sync,DefaultValue"`
+	StravaSync null.String `json:"stravaSync" dbColumn:"Column:strava_sync,DefaultValue"`
+	// State of the workout (0 = finished, 1 = ongoing)
+	State          int              `json:"state" dbColumn:"Column:state,DefaultValue"`
 	WorkoutDetails []WorkoutDetails `dbColumn:"PointedForeignKey:workout.workout_details.workout_id"`
 	WorkoutMetric  []WorkoutMetric  `dbColumn:"PointedForeignKey:workout.workout_metric.workout_id"`
 	WorkoutTags    []WorkoutTags    `dbColumn:"PointedForeignKey:workout.workout_tags.workout_id"`
@@ -172,6 +179,7 @@ const (
 	Workout_SamplingLevel   string = "SamplingLevel|workout.workout.sampling_level"
 	Workout_PumpfoilorgSync string = "PumpfoilorgSync|workout.workout.pumpfoilorg_sync"
 	Workout_StravaSync      string = "StravaSync|workout.workout.strava_sync"
+	Workout_State           string = "State|workout.workout.state"
 	Workout_WorkoutDetails  string = "WorkoutDetails|#workout.workout.WorkoutDetails"
 	Workout_WorkoutMetric   string = "WorkoutMetric|#workout.workout.WorkoutMetric"
 	Workout_WorkoutTags     string = "WorkoutTags|#workout.workout.WorkoutTags"

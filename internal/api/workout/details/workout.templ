@@ -356,6 +356,14 @@ templ (a *Api) WorkoutView(data *WorkouDetails) {
 	</div></div>
 }
 
+func withWorkoutState(base string, workout *models.Workout) string {
+	if workout.State == models.WorkoutStateOngoing {
+		base += " ongoing"
+	}
+
+	return base
+}
+
 templ (a *Api) workoutSummary(data *WorkouDetails) {
 	<div class="summary" id="summary">
 
@@ -373,9 +381,9 @@ templ (a *Api) workoutSummary(data *WorkouDetails) {
 		}
 
 		<div class="full-row dot-wrapper">
-			@a.R().Comp.Icons.GetWorkoutSymbolById(data.Workout.TypeId, "workout-symbol")
+			@a.R().Comp.Icons.GetWorkoutSymbolById(data.Workout.TypeId, withWorkoutState("workout-symbol", data.Workout))
 			if data.isDefaultName() {
-				<span class="text-name"> {data.Workout.Name} </span>
+				<span class={withWorkoutState("text-name", data.Workout)}> {data.Workout.Name} </span>
 			}
 
 			<div class="dot-container">

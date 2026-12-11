@@ -18,7 +18,7 @@ type ExternalApi struct {
 	UserId int `json:"userId" dbColumn:"Column:user_id,ForeignKey:workout.user.id"`
 	// Unique identification of the server type (e.g. strava)
 	Type string `json:"type" dbColumn:"Column:type"`
-	// Optional (base) server address to connect to
+	// Optional (base) server adress to connect to
 	ServerAddress string `json:"serverAddress" dbColumn:"Column:server_address"`
 	// Type specific credentials used to connect to the remote API server
 	Credentials string `json:"credentials" dbColumn:"Column:credentials"`
