@@ -13,11 +13,7 @@ import android.view.WindowManager
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -35,8 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -46,8 +40,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -84,11 +76,12 @@ import androidx.work.WorkManager
 import de.rpjosh.rpout.android.R
 import de.rpjosh.rpout.android.RPout
 import de.rpjosh.rpout.android.Singleton
+import de.rpjosh.rpout.android.activities.components.OperationState
+import de.rpjosh.rpout.android.activities.components.PulsatingCircle
 import de.rpjosh.rpout.android.activities.theme.RPoutTheme
 import de.rpjosh.rpout.android.activities.theme.backgroundLightDarker
 import de.rpjosh.rpout.android.activities.theme.backgroundLighter
 import de.rpjosh.rpout.android.activities.theme.defaultBackground
-import de.rpjosh.rpout.android.activities.theme.success
 import de.rpjosh.rpout.android.activities.theme.text
 import de.rpjosh.rpout.android.activities.theme.textDarker
 import de.rpjosh.rpout.android.activities.theme.textGreen
@@ -123,31 +116,6 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
-
-/**
- * Simple data class that is used to display a success / error indicated by a circle
- * around the smartwatch display
- */
-data class OperationState(
-
-    /** Whether an error or success should be displayed */
-    var isError: Boolean = false,
-
-    /** State to indicate a recomposition of the animation */
-    val trigger: MutableState<Boolean> = mutableStateOf(false),
-
-    /** Whether the animation should really be displayed */
-    var showAnimation: Boolean = false
-) {
-
-    /** Starts the animation for the provided error / success */
-    fun animate(isError: Boolean) {
-        this.isError = isError
-        showAnimation = true
-        trigger.value = !trigger.value
-    }
-
-}
 
 class WorkoutFinishedActivity: ComponentActivity() {
 
@@ -315,6 +283,7 @@ class WorkoutFinishedActivity: ComponentActivity() {
                         lastWorkouts = lastWorkouts.value,
                         activityTypes = workoutTypes.value,
                         uploadedExternalApis = uploadedExternalApis,
+                        operationState = operationState,
                         onOk = { onExit() },
                         onWorkoutMerge = { Thread { onMerge(it) }.start() },
                         onUploadExternalApi = { Thread { onUploadExternalAPI(it) }.start() }
@@ -452,10 +421,12 @@ class WorkoutFinishedActivity: ComponentActivity() {
     }
 
     private fun onUploadExternalAPI(typ: String) {
-        val uploaded = workoutController.uploadWorkoutToExternalApi(typ, mergedWorkoutId ?: workoutSummary.value.id)
-        operationState.animate(!uploaded)
+        runOnUiThread { operationState.displayWork() }
 
-        if(uploaded) {
+        val uploaded = workoutController.uploadWorkoutToExternalApi(typ, mergedWorkoutId ?: workoutSummary.value.id)
+        runOnUiThread { operationState.animate(!uploaded) }
+
+        if (uploaded) {
             uploadedExternalApis.add(typ)
         }
 
@@ -482,6 +453,7 @@ fun WorkoutEndScreen(
     summary: WorkoutSummary,
     lastWorkouts: List<GpsWorkout>, activityTypes: List<WorkoutType>,
     uploadedExternalApis: List<String>,
+    operationState: OperationState,
     onOk: () -> Unit, onWorkoutMerge: (id: Long) -> Unit,
     onUploadExternalApi: (typ: String) -> Unit,
 ) {
@@ -782,7 +754,8 @@ fun WorkoutEndScreen(
                     types = summary.externalAPIs,
                     accentColor = summary.typeAccentColor,
                     onUpload = onUploadExternalApi,
-                    uploadedTypes = uploadedExternalApis
+                    uploadedTypes = uploadedExternalApis,
+                    state = operationState
                 )
             }
         }
@@ -791,7 +764,8 @@ fun WorkoutEndScreen(
 
 fun ScalingLazyListScope.externalAPISection(
     types: List<ExternalApi>, uploadedTypes: List<String>,
-    accentColor: Color, onUpload: (typ: String) ->  Unit
+    accentColor: Color, onUpload: (typ: String) ->  Unit,
+    state: OperationState,
 ) {
     if (types.isEmpty()) return
 
@@ -814,6 +788,7 @@ fun ScalingLazyListScope.externalAPISection(
         }
 
         val isUploaded = uploadedTypes.contains(type.key)
+        val isWorking = state.isWorking()
 
         Button(
             modifier = Modifier
@@ -821,6 +796,7 @@ fun ScalingLazyListScope.externalAPISection(
             colors = ButtonDefaults.buttonColors(
                 containerColor = backgroundLighter,
             ),
+            enabled = !isUploaded && !isWorking,
             icon = {
                 Image(
                     modifier = Modifier.size(30.dp),
@@ -891,47 +867,7 @@ fun DataInfoRow(icon: Int, value: String, unit: String = "", accentColor: Color 
     }
 }
 
-@Composable
-fun PulsatingCircle(state: OperationState) {
 
-    /* The current animation state. 0 = gone, 1 = visible */
-    val animationState = remember { mutableIntStateOf(0) }
-
-    // Animate the alpha from 0 to 1 and then back to 0 when the variable changes
-    val animatedAlpha by animateFloatAsState(
-        targetValue = if (animationState.intValue == 1) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = 400,
-            easing = LinearEasing
-        ), label = "errorSuccessIndicator"
-    )
-
-    LaunchedEffect(state.trigger.value) {
-        // Do not show animation for initial render
-        if (!state.showAnimation) return@LaunchedEffect
-
-        // Make circle visible whenever variable was changed
-        animationState.intValue = 1
-
-        // Reset color after 2 seconds
-        delay(1500.milliseconds)
-
-        animationState.intValue = 0
-    }
-
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        // Draw a circle around the edge of the screen (for a round watch face)
-        drawCircle(
-            color = if (state.isError) de.rpjosh.rpout.android.activities.theme.error.copy(alpha = animatedAlpha) else success.copy(alpha = animatedAlpha),
-            //color = success,
-            style = Stroke(
-                width = 3.dp.toPx(),
-                cap = StrokeCap.Round
-            ),
-            radius = size.minDimension / 2 - 2.dp.toPx(),
-        )
-    }
-}
 
 @WearPreview
 @Composable
@@ -957,6 +893,7 @@ fun WorkoutEndPreview() {
                 lastWorkouts = lastWorkouts,
                 activityTypes = sampleActivityTypes,
                 uploadedExternalApis = listOf(ExternalApiType.PumpfoilOrg.key),
+                operationState = OperationState(),
                 {}, {}, {}
             )
         }

@@ -48,11 +48,18 @@ data class GpsWorkout(
     @ColumnInfo(defaultValue = "0")
     var useDeviceData: Boolean = false,
     @ColumnInfo(defaultValue = "0")
-    var useHighSamplingInterval: Boolean = false,
-
+    var useHighSamplingInterval: Boolean = false
+) {
     @Ignore
     var points: MutableList<GpsWorkoutPoint> = arrayListOf()
-)
+
+    /** Returns a copy of this workout with an empty points list */
+    fun withoutPoints(): GpsWorkout {
+        val workout = copy()
+        workout.points = arrayListOf()
+        return workout
+    }
+}
 
 @Entity(
     tableName = "gpsWorkoutStep",

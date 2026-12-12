@@ -292,10 +292,7 @@ class WorkoutController: BaseDataController() {
 
         try {
             val call = apiClient.getRetrofitService(RPoutAPI::class.java).finishOngoingWorkout(
-                workout.serverId, workout.copy(
-                    // Do not push all points again
-                    points = mutableListOf()
-                )
+                workout.serverId, workout.withoutPoints()
             )
             val response = getResponse(call)
             val result = response?.body()
