@@ -40,8 +40,8 @@ if [ "$1" == "delete" ] || [ "$1" == "stop" ] || [ "$1" == "rm" ]; then
 	fi
 
 	# Stop it
-	podman stop "$CONTAINER_ID"
-	podman rm "$CONTAINER_ID"
+	podman stop -t 10 "$CONTAINER_ID" || true
+	podman rm -f "$CONTAINER_ID"
 	exit 0
 elif [ "$1" = "exec" ]; then
 	if [ "$CONTAINER_ID" = "" ]; then

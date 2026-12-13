@@ -8,8 +8,8 @@ class Configuration {
 
 	// The last available tag in the git commit history
 	String lastTag;
-	// Tag value of the current commit
-	String[] currentTags;
+ 	// Git tags pointing at the current commit
+	List<String> tagsAtHead = []
 
 	// Tag used to update the helm values
 	String updateTag = ""
@@ -22,11 +22,10 @@ class Configuration {
 
 		// Building on master branch
 		if (branch == "master" || branch == "main") {
-			// When building on the master branch always use the provided tags for the current commit
-			if (currentTags != null) rtc.addAll(currentTags)
-			
 			// The master branch is used for "release candidate" and "production build"
-			currentTags.each {
+ 			this.tagsAtHead.each {
+                rtc << it
+                
 				if (it.contains("-rc.")) {
 					// Update tag "latest-rc" because a tag like "v1.10.0-rc.1" was provided 
 					rtc << "rc-latest"
@@ -98,12 +97,13 @@ pipeline {
 					gitConfig.commitHash = "${env.GIT_COMMIT}"
 					gitConfig.branch = "${env.GIT_BRANCH}"
 
-					currentTags = sh (
+					def tagsAtHeadStdout = sh (
 						script: 'git tag --points-at HEAD',
 						returnStdout: true
-					)
-					if (currentTags != "") {
-						gitConfig.currentTags = currentTags.split("\n")
+					).trim()
+
+ 					if (tagsAtHeadStdout != "") {
+						gitConfig.tagsAtHead = tagsAtHeadStdout.split("\n").collect { it.trim() }.findAll { it }
 					}
 
 					gitConfig.lastTag = sh (
