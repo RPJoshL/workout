@@ -136,7 +136,7 @@ func (a *Api) FinishOngoingWorkout(id int, workout *models.GpxFile) (*models.Wor
 	}
 
 	// Note: transaction is already committed inside function
-	createdWorkout, errC := a.CreateWorkoutByApi(*workout, trans)
+	createdWorkout, errC := a.CreateWorkoutByApi(workout, trans)
 	if errC != nil {
 		trans.RollbackTransactionLog()
 		return nil, errC
@@ -161,8 +161,13 @@ func gpxPointToWorkoutDetails(p models.GpxPoint, id int) models.WorkoutDetails {
 		rtc.HorizontalAccuracy = null.FloatFrom(*p.HorizontalAccuracy)
 	}
 
+	// We don't check which sensor to use here. So the "secondary" is incorrect
+	// until we read the workout again from the DB and process it
 	if p.HeartRate != 0 {
 		rtc.HeartRate = null.IntFrom(int64(p.HeartRate))
+	}
+	if p.HeartRateExternal != 0 {
+		rtc.HeartRateSecondary = null.IntFrom(int64(p.HeartRateExternal))
 	}
 
 	if p.Steps > 0 {
@@ -174,15 +179,16 @@ func gpxPointToWorkoutDetails(p models.GpxPoint, id int) models.WorkoutDetails {
 
 func workoutDetailsToGpxPoint(d *models.WorkoutDetails) models.GpxPoint {
 	rtc := models.GpxPoint{
-		Timestamp:    d.Time,
-		Lat:          float32(d.Latitude),
-		Lon:          float32(d.Longitude),
-		Elevation:    d.Elevation,
-		Speed:        d.Speed,
-		Distance:     d.Distance,
-		HeartRate:    int(d.HeartRate.Int64),
-		Steps:        int(d.StepCount.Int64),
-		Acceleration: d.GetAcceleration(),
+		Timestamp:         d.Time,
+		Lat:               float32(d.Latitude),
+		Lon:               float32(d.Longitude),
+		Elevation:         d.Elevation,
+		Speed:             d.Speed,
+		Distance:          d.Distance,
+		HeartRate:         int(d.HeartRate.Int64),
+		HeartRateExternal: int(d.HeartRateSecondary.Int64),
+		Steps:             int(d.StepCount.Int64),
+		Acceleration:      d.GetAcceleration(),
 	}
 
 	if d.HorizontalAccuracy.Valid {

@@ -39,16 +39,16 @@ class WorkoutTrackService: Service() {
     override fun onCreate() {
         super.onCreate()
 
+        // Start the foreground service
+        startForeground(141, buildNotification(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        )
+
         // Workout manager is required. If we don't have one, the service was probably restarted by the system
         if (WorkoutManager.workoutManager == null) {
             stopSelf()
             return
         }
-
-        // Start the foreground service
-        startForeground(141, buildNotification(),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-        )
 
         // Initialize workout
         val t = this
@@ -70,10 +70,8 @@ class WorkoutTrackService: Service() {
                 stopSelf()
             }
             "RESTART" -> {
-                val t = this
                 scope.launch {
-                    WorkoutManager.workoutManager?.shutdownExercise()
-                    WorkoutManager.workoutManager?.initExercise(t, WorkoutTrackingActivity::class.java, Singleton.appController.injection)
+                    WorkoutManager.workoutManager?.reinitExercise(Singleton.appController.injection)
                     sendStartIntentToActivity()
                 }
             }
@@ -123,11 +121,11 @@ class WorkoutTrackService: Service() {
         )
 
         // Get workout manager
-        val workoutManager = WorkoutManager.workoutManager!!
+        val workoutManager = WorkoutManager.workoutManager
 
         // Get icon to render
-        val svgString = workoutManager.type.icon.replace("\"currentColor\"", "\"" + workoutManager.type.tagDark + "\"")
-        val svg = SVG.getFromString(svgString)
+        val svgString = workoutManager?.type?.icon?.replace("\"currentColor\"", "\"" + workoutManager.type.tagDark + "\"")
+        val svg = SVG.getFromString(svgString ?: WorkoutManager.DUMMY_SVG)
         svg.documentWidth = 64f
         svg.documentHeight = 64f
         // Convert it into a drawable
@@ -146,33 +144,40 @@ class WorkoutTrackService: Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
         // Get duration of workout
-        val checkpoint = workoutManager.workoutData.activeDuration.value
-        val checkpointBootTime = TimeHelper.getBootTimeFromUnixTime(checkpoint.time.epochSecond) + (checkpoint.time.nano / 1_000_000)
-        val activeDurationMs = checkpoint.activeDuration.toMillis()
+        val checkpoint = workoutManager?.workoutData?.activeDuration?.value
+        val checkpointBootTime = TimeHelper.getBootTimeFromUnixTime(checkpoint?.time?.epochSecond ?: 0) + ((checkpoint?.time?.nano ?: 0) / 1_000_000)
+        val activeDurationMs = checkpoint?.activeDuration?.toMillis()
 
-        val isWorkoutPaused = workoutManager.state.value in arrayOf(State.PAUSED, State.READY, State.PRE_GPS_CONNECTING, State.ERROR)
-        val isWorkoutPreparing = workoutManager.state.value in arrayOf(State.READY, State.PRE_GPS_CONNECTING, State.ERROR)
+        val isWorkoutPaused = workoutManager?.state?.value in arrayOf(State.PAUSED, State.READY, State.PRE_GPS_CONNECTING, State.ERROR)
+        val isWorkoutPreparing = workoutManager == null || activeDurationMs == null || workoutManager.state.value in arrayOf(State.READY, State.PRE_GPS_CONNECTING, State.ERROR)
 
         val timeZeroMillis = if (isWorkoutPreparing) SystemClock.elapsedRealtime() else checkpointBootTime - activeDurationMs
         val pausedAtMillis = if (isWorkoutPreparing) timeZeroMillis else if (isWorkoutPaused) checkpointBootTime else -1L
 
         // Add ongoing activity text
-        val type = WorkoutManager.workoutManager!!.type
-        val onGoingStatus = Status.Builder()
-            .addTemplate(type.getName(Tr.getUsedLanguage()) + " #duration#")
-            .addPart("duration", Status.StopwatchPart(timeZeroMillis, pausedAtMillis))
-            .build()
+        val type = workoutManager?.type
+        if (type != null) {
+            val onGoingStatus = Status.Builder()
+                .addTemplate(type.getName(Tr.getUsedLanguage()) + " #duration#")
+                .addPart("duration", Status.StopwatchPart(timeZeroMillis, pausedAtMillis))
+                .build()
 
-        // Cannot use dynamic SVG icon because of this error: "The interactive icon is not resource type. Ignore it.".
-        // Therefore (and only because of this reason), we've added all types redundant to this app...
-        val iconArray = arrayOf(R.drawable.type_1, R.drawable.type_2, R.drawable.type_3, R.drawable.type_4, R.drawable.type_5, R.drawable.type_6, R.drawable.type_7, R.drawable.type_8, R.drawable.type_9, R.drawable.type_10)
+            // Cannot use dynamic SVG icon because of this error: "The interactive icon is not resource type. Ignore it.".
+            // Therefore (and only because of this reason), we've added all types redundant to this app...
+            val iconArray = arrayOf(
+                R.drawable.type_1, R.drawable.type_2, R.drawable.type_3, R.drawable.type_4, R.drawable.type_5,
+                R.drawable.type_6, R.drawable.type_7, R.drawable.type_8, R.drawable.type_9, R.drawable.type_10
+            )
 
-        val onGoingActivity = OngoingActivity.Builder(applicationContext, notificationId, builder)
-            .setStaticIcon(if (iconArray.size >= type.id) iconArray[(type.id-1).toInt()] else iconArray.first())
-            .setTouchIntent(pendingIntent)
-            .setStatus(onGoingStatus)
-            .build()
-        onGoingActivity.apply(applicationContext)
+            val iconRes = if (type.id.toInt() in 1..iconArray.size) iconArray[(type.id - 1).toInt()] else iconArray.first()
+
+            val onGoingActivity = OngoingActivity.Builder(applicationContext, notificationId, builder)
+                .setStaticIcon(iconRes)
+                .setTouchIntent(pendingIntent)
+                .setStatus(onGoingStatus)
+                .build()
+            onGoingActivity.apply(applicationContext)
+        }
 
         return builder.build()
     }

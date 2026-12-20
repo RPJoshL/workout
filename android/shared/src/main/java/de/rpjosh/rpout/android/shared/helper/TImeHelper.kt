@@ -60,7 +60,11 @@ class TimeHelper {
 
         /** Returns the boot duration (in millis) of the provided unix time stamp in seconds */
         fun getBootTimeFromUnixTime(unixTimeSeconds: Long): Long {
-            val unixTimeMillis = unixTimeSeconds * 1000
+            return getBootTimeFromUnixTimeMillis(unixTimeSeconds * 1000)
+        }
+
+        /** Returns the boot duration (in millis) of the provided unix time stamp in milliseconds */
+        fun getBootTimeFromUnixTimeMillis(unixTimeMillis: Long): Long {
             val currentTimeMillis = System.currentTimeMillis()
             val elapsedRealtimeMillis = SystemClock.elapsedRealtime()
             val bootTimeMillis = currentTimeMillis - elapsedRealtimeMillis

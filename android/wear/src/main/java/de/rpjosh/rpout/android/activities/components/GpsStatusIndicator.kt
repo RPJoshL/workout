@@ -3,6 +3,10 @@ package de.rpjosh.rpout.android.activities.components
 import androidx.compose.animation.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,17 +34,23 @@ import de.rpjosh.rpout.android.activities.theme.textHint
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
+data class IndicatorTypes(
+    val text: String,
+    val available: Boolean
+)
+
 /**
  * Component that displays GPS status (Connecting / Connected) with animated icon and text
  * at the top of the watch screen (or TimeText if GPS is not supported on device)
  */
 @Composable
 fun GpsStatusIndicator(
-    available: Boolean,
     modifier: Modifier = Modifier,
-    supported: Boolean = true
+    types: List<IndicatorTypes>,
+    onClick: (() -> Unit)? = null
 ) {
-    if (!supported) {
+    // Nothing to indicate
+    if (types.isEmpty()) {
         TimeText(modifier = modifier)
         return
     }
@@ -57,12 +67,13 @@ fun GpsStatusIndicator(
     )
 
     // Texts cannot be obtained inside curvedText
-    val txtGpsConnected = stringResource(R.string.main_gpsConnected)
-    val txtGpsConnecting = stringResource(R.string.main_gpsConnecting) + "..."
+    val txtGpsConnected = stringResource(R.string.main_gpsConnected, types.joinToString(separator = ",") { it.text })
+    val txtGpsConnecting = stringResource(R.string.main_gpsConnecting, types.filter { !it.available } .joinToString(separator = ",") { it.text }) + "..."
 
-    LaunchedEffect(available) {
+    LaunchedEffect(types) {
         var isDark = false
-        while (!available) {
+
+        while (types.any { !it.available }) {
             gpsColor.animateTo(if (isDark) text else textHint, animationSpec = tween(1000))
             isDark = !isDark
             delay(1000.milliseconds)
@@ -74,23 +85,36 @@ fun GpsStatusIndicator(
         gpsColor.animateTo(text, animationSpec = tween(500))
     }
 
-    CurvedLayout(modifier = modifier) {
-        curvedRow {
-            curvedComposable(modifier = CurvedModifier.padding(ArcPaddingValues(after = 6.dp))) {
-                Icon(
-                    painter = painterResource(if (available) R.drawable.gps_connected else R.drawable.gps_connecting),
-                    contentDescription = "GPS status",
-                    modifier = Modifier
-                        .size(20.dp)
-                        .rotate(gpsRotating),
-                    tint = gpsColor.value
+    val allAvailable = !types.any { !it.available }
+
+    Box(modifier = modifier) {
+        CurvedLayout {
+            curvedRow {
+                curvedComposable(modifier = CurvedModifier.padding(ArcPaddingValues(after = 6.dp))) {
+                    Icon(
+                        painter = painterResource(if (allAvailable) R.drawable.gps_connected else R.drawable.gps_connecting),
+                        contentDescription = "GPS status",
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(gpsRotating),
+                        tint = gpsColor.value
+                    )
+                }
+                curvedText(
+                    text = if (allAvailable) txtGpsConnected else txtGpsConnecting,
+                    fontSize = 13.sp,
+                    color = gpsColor.value,
+                    maxSweepAngle = 360f
                 )
             }
-            curvedText(
-                text = if (available) txtGpsConnected else txtGpsConnecting,
-                fontSize = 13.sp,
-                color = gpsColor.value,
-                maxSweepAngle = 360f
+        }
+
+        if (onClick != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .clickable { onClick() }
             )
         }
     }

@@ -4,6 +4,10 @@
 
     <uses-feature android:name="android.hardware.type.watch" />
 
+    <!-- Bluetooth permissions for external BLE sensors -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
     <!-- Allow access to health sensors -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
@@ -127,6 +131,32 @@
             android:taskAffinity=""
             android:theme="@style/MainActivityTheme.Starting">
         </activity>
+        <activity
+            android:name="de.rpjosh.rpout.android.activities.main.workouttracking.ExternalWorkoutActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/MainActivityTheme.Starting">
+        </activity>
+
+        <!-- Settings activities -->
+        <activity
+            android:name="de.rpjosh.rpout.android.activities.main.settings.SettingsActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/MainActivityTheme.Starting">
+        </activity>
+        <activity
+            android:name="de.rpjosh.rpout.android.activities.main.settings.SensorNewActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/MainActivityTheme.Starting">
+        </activity>
+        <activity
+            android:name="de.rpjosh.rpout.android.activities.main.settings.SensorViewActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/MainActivityTheme.Starting">
+        </activity>
 
         <!-- Record steps in the background -->
         <service
@@ -194,6 +224,26 @@
             <meta-data
                 android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
                 android:value="7200" />
+        </service>
+
+        <!-- External workout complication -->
+        <service
+            android:name=".complication.ExternalWorkoutComplication"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/complication_external_workout_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="MONOCHROMATIC_IMAGE,SMALL_IMAGE,SHORT_TEXT" />
+
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
         </service>
 
         <!-- Tiles -->

@@ -69,6 +69,7 @@ interface WDetailsPoint {
 	Speed: number
 	Elevation: number
 	HeartRate: number
+	HeartRateSecondary: number
 
 	Latitude: number
 	Longitude: number
@@ -78,7 +79,6 @@ interface WDetailsPoint {
 
 /** Returns the line series data for the heart rate diagramm  */
 function getHeartrateLines(data: WDetails): echarts.SeriesOption[] {
-
 	// Base options to apply to every instance
 	const baseOptions: echarts.SeriesOption = {
 		name: 'heartrate',
@@ -479,13 +479,16 @@ export function addWorkoutDetailsChart(id: string, darkTheme: boolean, data: WDe
 					const seriesName = p.seriesName
 					if (elements["elevation"].hide && seriesName === "elevation") return ""
 					if (elements["heartrate"].hide  && seriesName === "heartrate") return ""
+					// Secondary heartrate is not that important
+					if (elements["heartrate"].hide  && seriesName === "heartrate-secondary") return ""
 					if (elements["speed"].hide  && seriesName === "speed") return ""
 					if (seriesName === "heartrate-hide") return ""
+					if (seriesName === "heartrate-secondary") return ""
 
 					// Get unit name
 					let unit = "km/h"
 					if (seriesName === "elevation") unit = "m"
-					else if (seriesName === "heartrate") unit = "bpm"
+					else if (seriesName === "heartrate" || seriesName === "heartrate-secondary") unit = "bpm"
 
 					// The heart rate could be shown doubled when downsampling
 					if (seriesName === "heartrate") {
@@ -677,6 +680,24 @@ export function addWorkoutDetailsChart(id: string, darkTheme: boolean, data: WDe
 						},
 						...segmentMarker
 					]
+				},
+			},
+			{
+				name: 'heartrate-secondary',
+				yAxisIndex: 2,
+				xAxisIndex: 2,
+				type: 'line',
+				data: data.Points.map(p => [ p.Duration / 60.0, p.HeartRateSecondary <= 0 ? null : p.HeartRateSecondary ]),
+				sampling: "average",
+				smooth: true,
+				connectNulls: false,
+				showSymbol: false,
+				lineStyle: {
+					width: 1.5,
+					type: 'dashed',
+				},
+				itemStyle: {
+					color: '#ad8500'
 				},
 			},
 		] as echarts.SeriesOption[]).concat(getHeartrateLines(data) as any) as any,

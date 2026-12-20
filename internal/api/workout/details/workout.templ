@@ -12,6 +12,7 @@ import "git.rpjosh.de/RPJosh/workout/internal/api/templates"
 import "git.rpjosh.de/RPJosh/workout/internal/api/workout/shared"
 import "git.rpjosh.de/RPJosh/workout/internal/api/utils"
 import "git.rpjosh.de/RPJosh/workout/internal/externalapi"
+import "strings"
 
 // WorkouDetails contains data for viewing the details
 // of a single workout
@@ -47,6 +48,7 @@ type WorkoutDetailsPoint struct {
 	Duration int
 	Elevation int
 	HeartRate int
+	HeartRateSecondary int
 	Speed string
 
 	Latitude float64
@@ -380,6 +382,8 @@ templ (a *Api) workoutSummary(data *WorkouDetails) {
 			</div>
 		}
 
+		@a.deviceRow(data.Workout)
+
 		<div class="full-row dot-wrapper">
 			@a.R().Comp.Icons.GetWorkoutSymbolById(data.Workout.TypeId, withWorkoutState("workout-symbol", data.Workout))
 			if data.isDefaultName() {
@@ -498,6 +502,57 @@ templ (a *Api) workoutSummary(data *WorkouDetails) {
 		}
 
 	</div>
+}
+
+// deviceRow displays information about the tracking device
+templ (a *Api) deviceRow(workout *models.Workout) {
+	if workout.DeviceName == "" && workout.ExternalDeviceName == "" {
+		{{ return }}
+	}
+
+	{{ 
+		extNames := strings.Split(workout.ExternalDeviceName, ";")
+		extTypes := strings.Split(workout.ExternalDeviceSource, ";")
+
+		// The device name probably contains a ";", so we render it as one row
+		if len(extNames) != len(extTypes) {
+			extNames = []string{workout.ExternalDeviceName}
+			extTypes = []string{workout.ExternalDeviceSource}
+		}
+
+		// There is no device name, so we don't render it
+		if workout.ExternalDeviceName == "" {
+			extNames = []string{}
+		}
+	}}
+
+	<div class="tracking-devices">
+		if workout.DeviceName != "" {
+			<span class="row">
+				@a.R().Comp.Icons.Watch("icon")
+				<span class="text">{workout.DeviceName}</span>
+			</span>
+		}
+
+		for idx, name := range extNames {
+			<span class="row">
+				@a.deviceIcon(extTypes[idx], "icon")
+				<span class="text">{name}</span>
+			</span>
+		}
+	</div>
+}
+
+templ (a *Api) deviceIcon(typ, class string) {
+
+	switch strings.ToUpper(typ) {
+		case "GPS":
+			@a.R().Comp.Icons.GPS(class)
+		case "HEART_RATE", "HEARTRATE":
+			@a.R().Comp.Icons.HeartrateAvg(class, "")
+		default:
+			@a.R().Comp.Icons.Info(class)
+	}
 }
 
 templ (a *Api) externalApi(api externalapi.API, workout *models.Workout) {
@@ -668,6 +723,7 @@ func (w *WorkouDetails) getHeartRateDiagramm(a *Api) (rtc WorkoutDetailsChart) {
 			Speed: fmt.Sprintf("%f", d.AvgSpeedInKmPerHour()),
 			Elevation: d.Elevation,
 			HeartRate: int(d.HeartRate.Int64),
+			HeartRateSecondary: int(d.HeartRateSecondary.Int64),
 			Latitude: d.Latitude,
 			Longitude: d.Longitude,
 			Part: d.Part,
@@ -692,7 +748,6 @@ func (w *WorkouDetails) getChartIgnoredClasses() string {
 // isDefaultName returns weather the name of the workout should be
 // displayed in front of the workout icon
 func (w *WorkouDetails) isDefaultName() bool {
-
 	// No Tags can be used
 	if len(w.Workout.WorkoutTags) > 0 {
 		return false

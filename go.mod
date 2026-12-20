@@ -3,7 +3,7 @@ module git.rpjosh.de/RPJosh/workout
 go 1.26.0
 
 require (
-	github.com/RPJoshL/go-ddl-parser v0.3.0
+	github.com/RPJoshL/go-ddl-parser v0.3.1
 	github.com/RPJoshL/go-logger v1.3.5
 	github.com/golang-jwt/jwt/v5 v5.2.3
 	github.com/guregu/null/v5 v5.0.0

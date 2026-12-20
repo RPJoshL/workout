@@ -16,6 +16,7 @@ import android.media.MediaPlayer
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.runtime.mutableStateOf
+import de.rpjosh.rpout.android.complication.ExternalWorkoutComplication
 import androidx.compose.ui.graphics.Color
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -49,6 +50,7 @@ import de.rpjosh.rpout.android.shared.models.GPSMode
 import de.rpjosh.rpout.android.shared.models.MediaControlType
 import de.rpjosh.rpout.android.shared.models.PrimaryGestureActionTracking
 import de.rpjosh.rpout.android.shared.models.DismissGestureActionTracking
+import de.rpjosh.rpout.android.shared.models.ExternalDeviceType
 import de.rpjosh.rpout.android.shared.inject.Inject
 import de.rpjosh.rpout.android.shared.inject.InjectionFactory
 import de.rpjosh.rpout.android.shared.models.GpsWorkout
@@ -75,6 +77,11 @@ import androidx.health.services.client.data.ExerciseTrackedStatus
 import androidx.health.services.client.data.LocationAccuracy
 import de.rpjosh.rpout.android.RPout
 import de.rpjosh.rpout.android.activities.main.workouttracking.WorkoutTrackingActivity
+import de.rpjosh.rpout.android.shared.devices.DeviceConnectionState
+import de.rpjosh.rpout.android.shared.devices.DeviceDataObserver
+import de.rpjosh.rpout.android.shared.devices.DeviceManager
+import de.rpjosh.rpout.android.shared.devices.DeviceStateObserver
+import de.rpjosh.rpout.android.shared.devices.LiveData
 import de.rpjosh.rpout.android.shared.models.ActivityType
 import de.rpjosh.rpout.android.shared.workout.Workout
 import de.rpjosh.rpout.android.shared.workout.WorkoutLocation
@@ -83,11 +90,19 @@ import de.rpjosh.rpout.android.workout.types.TypeTracker
 import de.rpjosh.rpout.android.workout.types.TypeTracking
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
+import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+
+data class Device(
+    val device: de.rpjosh.rpout.android.shared.devices.Device,
+    val manager: DeviceManager,
+    var connectionState: DeviceConnectionState = DeviceConnectionState.DISCONNECTED
+)
 
 /**
  * WorkoutManager contains all the logic for tracking a workout.
@@ -97,7 +112,7 @@ import kotlin.time.Duration.Companion.seconds
  * Because it's different between the phone and watch,
  * you have to provide the device in which context it's called
  */
-class WorkoutManager(private val typeId: Long) {
+class WorkoutManager(private val typeId: Long): DeviceDataObserver {
 
     @Inject(parameters = [ "WorkoutManager" ])
     private lateinit var logger: Logger
@@ -197,6 +212,7 @@ class WorkoutManager(private val typeId: Long) {
 
     lateinit var phoneTracking: PhoneTracking
         private set
+    var device: Device? = null
 
     @OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class)
     private val scope = CoroutineScope(newSingleThreadContext("pauseResumeWorkout"))
@@ -211,6 +227,8 @@ class WorkoutManager(private val typeId: Long) {
 
         const val INTENT_NOTIFICATION_GET_ONETIME_LOCATION = "get_onetime_location"
         const val NOTIFICATION_NO_GPS_ID = -45
+        
+        const val DUMMY_SVG = "<svg class=\"icon\" viewBox=\"0 0 16 21\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"> <path transform=\"translate(-4,-2)\" fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M13 6C14.1046 6 15 5.10457 15 4C15 2.89543 14.1046 2 13 2C11.8955 2 11 2.89543 11 4C11 5.10457 11.8955 6 13 6ZM11.0528 6.60557C11.3841 6.43992 11.7799 6.47097 12.0813 6.68627L13.0813 7.40056C13.3994 7.6278 13.5559 8.01959 13.482 8.40348L12.4332 13.847L16.8321 20.4453C17.1384 20.9048 17.0143 21.5257 16.5547 21.8321C16.0952 22.1384 15.4743 22.0142 15.168 21.5547L10.5416 14.6152L9.72611 13.3919C9.58336 13.1778 9.52866 12.9169 9.57338 12.6634L10.1699 9.28309L8.38464 10.1757L7.81282 13.0334C7.70445 13.575 7.17759 13.9261 6.63604 13.8178C6.09449 13.7094 5.74333 13.1825 5.85169 12.641L6.51947 9.30379C6.58001 9.00123 6.77684 8.74356 7.05282 8.60557L11.0528 6.60557ZM16.6838 12.9487L13.8093 11.9905L14.1909 10.0096L17.3163 11.0513C17.8402 11.226 18.1234 11.7923 17.9487 12.3162C17.7741 12.8402 17.2078 13.1234 16.6838 12.9487ZM6.12844 20.5097L9.39637 14.7001L9.70958 15.1699L10.641 16.5669L7.87159 21.4903C7.60083 21.9716 6.99111 22.1423 6.50976 21.8716C6.0284 21.6008 5.85768 20.9911 6.12844 20.5097Z\" fill=\"currentColor\"/> </svg>"
 
         /** Creates a new dummy instance used for composer preview generation */
         fun forPreview(
@@ -224,7 +242,7 @@ class WorkoutManager(private val typeId: Long) {
             rtc.type = WorkoutType(
                 id = typeId, nameEn = "Hiking", nameDe = "Gehen", tagDark = "#fff", tagWhite = "",
                 mediaControl = mediaControlType.id,
-                icon = "<svg class=\"icon\" viewBox=\"0 0 16 21\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"> <path transform=\"translate(-4,-2)\" fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M13 6C14.1046 6 15 5.10457 15 4C15 2.89543 14.1046 2 13 2C11.8955 2 11 2.89543 11 4C11 5.10457 11.8955 6 13 6ZM11.0528 6.60557C11.3841 6.43992 11.7799 6.47097 12.0813 6.68627L13.0813 7.40056C13.3994 7.6278 13.5559 8.01959 13.482 8.40348L12.4332 13.847L16.8321 20.4453C17.1384 20.9048 17.0143 21.5257 16.5547 21.8321C16.0952 22.1384 15.4743 22.0142 15.168 21.5547L10.5416 14.6152L9.72611 13.3919C9.58336 13.1778 9.52866 12.9169 9.57338 12.6634L10.1699 9.28309L8.38464 10.1757L7.81282 13.0334C7.70445 13.575 7.17759 13.9261 6.63604 13.8178C6.09449 13.7094 5.74333 13.1825 5.85169 12.641L6.51947 9.30379C6.58001 9.00123 6.77684 8.74356 7.05282 8.60557L11.0528 6.60557ZM16.6838 12.9487L13.8093 11.9905L14.1909 10.0096L17.3163 11.0513C17.8402 11.226 18.1234 11.7923 17.9487 12.3162C17.7741 12.8402 17.2078 13.1234 16.6838 12.9487ZM6.12844 20.5097L9.39637 14.7001L9.70958 15.1699L10.641 16.5669L7.87159 21.4903C7.60083 21.9716 6.99111 22.1423 6.50976 21.8716C6.0284 21.6008 5.85768 20.9911 6.12844 20.5097Z\" fill=\"currentColor\"/> </svg>",
+                icon = DUMMY_SVG,
             )
 
             // Init workout data for UI
@@ -260,6 +278,35 @@ class WorkoutManager(private val typeId: Long) {
         logger.log("d", "Initialized workout manager for type ${type.nameEn}")
     }
 
+    /** Starts the (already prepared) external workout. Note: you have to stop this workout via an service intent afterwards */
+    suspend fun startExternal() {
+        val dev = device ?: throw Exception("Device was not initialized")
+
+        synchronized(dataLock) {
+            // External start is supported multiple times (as "startOfflineWorkout" can throw an exception)
+            if(!::gpsWorkout.isInitialized) {
+                gpsWorkout = GpsWorkout(
+                    type = typeId,
+                    startTime = System.currentTimeMillis() / 1000,
+                    useHighSamplingInterval = type.useHighSamplingInterval,
+                    useDeviceData = true,
+                    deviceId = dev.device.id,
+                    externalDevice = dev.device.name,
+                    externalDeviceSource = "HEART_RATE",
+                    isExternal = true,
+                    latitude = workoutData.location.value.value.latitude,
+                    longitude = workoutData.location.value.value.longitude
+                )
+                gpsWorkout.id = workoutController.dao().insertGpsWorkout(gpsWorkout)
+            }
+
+            logger.log("i", "Started external workout (#${gpsWorkout.id})")
+        }
+
+        dev.manager.startOfflineWorkout(dev.device, gpsWorkout)
+        ExternalWorkoutComplication.requestUpdate(RPout.getAppContext())
+    }
+
     /** Starts the (already prepared) workout with the exercise client */
     @SuppressLint("RestrictedApi")
     suspend fun start() {
@@ -286,13 +333,35 @@ class WorkoutManager(private val typeId: Long) {
             }
         }
 
+        val dev = device
+        var extDeviceSource: String? = null
+        var extDeviceName: String? = null
+        val isDeviceReady = device?.manager?.isReady() ?: false
+
+        if (type.getGPSMode() == GPSMode.USE_PHONE && phoneTracking.isEnabledForExercise()) {
+            extDeviceSource = "GPS"
+            extDeviceName = phoneTracking.nodeName ?: "Handy GPS"
+        }
+
+        if (type.getExternalDeviceType() == ExternalDeviceType.HEART_RATE && dev != null && isDeviceReady) {
+            val prefix = if(extDeviceSource == null) "" else ";"
+
+            extDeviceSource = (extDeviceSource ?: "") + prefix + "HEART_RATE"
+            extDeviceName = (extDeviceName ?: "") + prefix + dev.device.name
+        }
+
         // Create workout struct to sync against the server
         synchronized(dataLock) {
             gpsWorkout = GpsWorkout(
                 type = typeId,
                 startTime = System.currentTimeMillis() / 1000,
                 useHighSamplingInterval = type.useHighSamplingInterval,
-                useDeviceData = healthSupportedCapabilities?.gps == false
+                useDeviceData = healthSupportedCapabilities?.gps == false,
+                deviceId = if(isDeviceReady) dev?.device?.id else null,
+                externalDevice = extDeviceName,
+                externalDeviceSource = extDeviceSource,
+                latitude = workoutData.location.value.value.latitude,
+                longitude = workoutData.location.value.value.longitude
             )
             gpsWorkout.id = workoutController.dao().insertGpsWorkout(gpsWorkout)
             logger.log("i", "Started workout (#${gpsWorkout.id})")
@@ -353,7 +422,56 @@ class WorkoutManager(private val typeId: Long) {
             )
         )
 
+        // Start device tracking
+        device?.let {
+            if(!isDeviceReady) {
+                logger.log("w", "External device: ${device?.device?.name} is not ready. Starting tracking without")
+                it.manager.shutdown()
+                device = null
+            } else {
+                it.manager.startLiveTracking(it.device, this)
+            }
+        }
+
         fixDeadlocks()
+    }
+
+    override fun onNewDeviceData(data: List<LiveData>) {
+        data.forEach { data ->
+            modifyPoints { points ->
+                getClosestPoint(data.timestamp, -2000, points)?.let { p ->
+                    val closerDiff = abs((p.unixTime * 1000) - data.timestamp) < abs((p.unixTime * 1000) - p.refUnixTimeDevice)
+
+                    if ((p.heartRateExternal ?: 0) <= 0 || closerDiff) {
+                        p.heartRateExternal = data.heartRate
+                        p.refUnixTimeDevice = data.timestamp
+                    }
+                }
+            }
+        }
+
+        // Update UI elements
+        data.filter { it.heartRate != null }.maxByOrNull { it.timestamp }?.let {
+            workoutData.setHeartRateExternal(it.heartRate!!.toDouble(), it.timestamp)
+        }
+
+        handleDeviceAvailability()
+    }
+
+    fun handleDeviceAvailability() {
+        val dev = device ?: return
+
+        // Check last received data point from device
+        val lastPointDiff = (System.currentTimeMillis() / 1000) - TimeHelper.getUnixTimeFromBootTime(workoutData.heartRateExternal.time)
+        if (abs(lastPointDiff) > 30) {
+            // Overwrite device state as the manager isn't aware of the "disconnect"
+            logger.log("d", "Setting device disconnected as the last external data point was received $lastPointDiff seconds ago")
+            workoutData.deviceState.value = DeviceConnectionState.DISCONNECTED
+        } else {
+            workoutData.deviceState.value = dev.connectionState
+        }
+
+        workoutData.heartRateExternal.time
     }
 
     /**
@@ -393,6 +511,7 @@ class WorkoutManager(private val typeId: Long) {
         healthExerciseClient?.pauseExercise()
         phoneTracking.pauseExercise()
         typeTracker?.onPause()
+        device?.let { it.manager.stopLiveTracking(it.device) }
 
         synchronized(dataLock) {
             // Update state early so it's read correctly when refreshing ongoing activity
@@ -416,6 +535,7 @@ class WorkoutManager(private val typeId: Long) {
         healthExerciseClient?.resumeExercise()
         phoneTracking.resumeExercise()
         typeTracker?.onResume()
+        device?.let { it.manager.startLiveTracking(it.device, this) }
 
         synchronized(dataLock) {
             // Update state early so it's read correctly when refreshing ongoing activity
@@ -445,6 +565,11 @@ class WorkoutManager(private val typeId: Long) {
         }
 
         phoneTracking.stopExercise()
+        device?.let { 
+            it.manager.stopLiveTracking(it.device)
+            it.manager.shutdown()
+            device = null
+        }
 
         gpsWorkout.isFinished = true
         gpsWorkout.endTime = System.currentTimeMillis() / 1000
@@ -495,13 +620,6 @@ class WorkoutManager(private val typeId: Long) {
             // No previous points to compare available
             else if (gpsWorkout.points.isEmpty()) {
                 val empty = GpsWorkoutPoint.emptyPoint(unixTime, gpsWorkout.id)
-
-                // Add location from one time GPS fix
-                if (healthSupportedCapabilities?.gps == false && workoutData.location.time.seconds != 0L) {
-                    empty.longitude = workoutData.location.value.value.longitude.toFloat()
-                    empty.latitude = workoutData.location.value.value.latitude.toFloat()
-                }
-
                 newPoints.add(empty)
             }
             else {
@@ -528,6 +646,27 @@ class WorkoutManager(private val typeId: Long) {
         synchronized(dataLock) {
             callback(gpsWorkout.points)
         }
+    }
+
+    fun getClosestPoint(
+        unixTimeMillis: Long, allowedNegativeOffset: Long, points: MutableList<GpsWorkoutPoint>,
+        allowedPositiveOffset: Long = (allowedNegativeOffset.toFloat() * 0.4).roundToLong() * -1
+    ): GpsWorkoutPoint? {
+        var rtc: GpsWorkoutPoint? = null
+
+        points.forEach {
+            val diff = unixTimeMillis - (it.unixTime * 1000)
+            val closestDiff = abs(unixTimeMillis - ((rtc?.unixTime ?: 0) * 1000))
+
+            // We try to prefer points from the past to not have diffs between -2 and +2
+            val earlier = diff in allowedNegativeOffset..0
+            val later = diff in 0..allowedPositiveOffset
+            if ((earlier || later) && abs(diff) < closestDiff) {
+                rtc = it
+            }
+        }
+
+        return rtc
     }
 
     /**
@@ -719,6 +858,8 @@ class WorkoutManager(private val typeId: Long) {
                 handleGpsAvailability(RPout.getAppContext(), false)
             }
 
+            handleDeviceAvailability()
+
             // logger.log("d", "Stats: $workoutSummary")
         }
     }
@@ -855,6 +996,7 @@ class WorkoutManager(private val typeId: Long) {
      * Reinitialize a workout that is already prepared
      */
     suspend fun reinitExercise(inject: InjectionFactory) {
+        // Check that workout is not started
         if (state.value !in listOf(State.PRE_GPS_CONNECTING, State.READY)) {
             return
         }
@@ -943,9 +1085,9 @@ class WorkoutManager(private val typeId: Long) {
             override fun onRegistered() {
                 logger.log("d", "Sensors registered successfully")
 
-                // Request location (one time) if no location data is supported
-                if (healthSupportedCapabilities?.gps == false) {
-                    logger.log("d", "GPS is not supported by the workout type. Requesting one time location")
+                // Request location (one time) if no location data is supported or for external workouts
+                if (healthSupportedCapabilities?.gps == false || type.getExternalDeviceType() == ExternalDeviceType.EXTERNAL_WORKOUT) {
+                    logger.log("d", "Requesting one time location during prepare phase")
                     requestOneTimeLocation(context)
                 }
             }
@@ -1019,11 +1161,6 @@ class WorkoutManager(private val typeId: Long) {
         // Set variables
         exerciseClient.setUpdateCallback(healthExecutor, callback)
         synchronized(dataLock) {
-            if (healthExerciseClient != null) {
-                logger.log("w", "Exercise client was already initialized. Doing nothing")
-                return@synchronized
-            }
-
             // Set variables
             healthExerciseClient = exerciseClient
             healthSupportedCapabilities = supCap
@@ -1041,6 +1178,46 @@ class WorkoutManager(private val typeId: Long) {
         exerciseClient.prepareExercise(
             WarmUpConfig(exerciseType, warmUpData)
         )
+
+        // Prepare external device
+        if(type.externalDevice == null || type.getExternalDeviceType() == ExternalDeviceType.NONE) {
+            device?.connectionState = DeviceConnectionState.DISCONNECTED
+            workoutData.deviceState.value = DeviceConnectionState.DISCONNECTED
+            device?.manager?.shutdown()
+            device = null
+        } else {
+            Thread{
+                val dev = deviceDao().getDeviceById(type.externalDevice ?: 0L) ?: return@Thread
+
+                // Try to reuse the manager which probably has already a connected device
+                if(device != null && device?.device?.id == dev.id) {
+                    logger.log("d", "Reusing last session from external device")
+                } else {
+                    device?.connectionState = DeviceConnectionState.DISCONNECTED
+                    workoutData.deviceState.value = DeviceConnectionState.DISCONNECTED
+                    device?.manager?.shutdown()
+
+                    val manager = dev.getDeviceType()?.getManager(RPout.getAppContext(), object : DeviceStateObserver {
+                        override fun onConnectionStateUpdated(state: DeviceConnectionState) {
+                            logger.log("d", "Got new connection state for external device: $state")
+                            device?.connectionState = state
+
+                            CoroutineScope(Dispatchers.Main).launch {
+                                workoutData.deviceState.value = state
+                            }
+                        }
+                    }, logger) ?: return@Thread
+
+                    device = Device(
+                        device = dev,
+                        manager = manager
+                    )
+                }
+
+                if(type.getExternalDeviceType() == ExternalDeviceType.EXTERNAL_WORKOUT) device?.manager?.prepareOfflineWorkout(dev, this)
+                else device?.manager?.prepareLiveTracking(dev, this)
+            }.start()
+        }
     }
 
     fun handleGpsAvailability(context: Context, isAvailable: Boolean) {
@@ -1084,7 +1261,9 @@ class WorkoutManager(private val typeId: Long) {
         dismissGestureAction: DismissGestureActionTracking? = null,
         aodMode: Boolean? = null,
         mediaControl: MediaControlType? = null,
-        mediaControlGestures: Boolean? = null
+        mediaControlGestures: Boolean? = null,
+        externalDevice: Long? = null,
+        externalDeviceType: ExternalDeviceType? = null
     ) {
         // Apply all new settings
         gpsMode?.let {
@@ -1099,17 +1278,21 @@ class WorkoutManager(private val typeId: Long) {
         aodMode?.let { type.aodMode = if (it) 1 else 0 }
         mediaControl?.let { type.mediaControl = it.id }
         mediaControlGestures?.let { type.mediaControlGestures = if(it) 1 else 0 }
+        externalDevice?.let { type.externalDevice = if(it == 0L) null else it }
+        externalDeviceType?.let { type.externalDeviceType = it.id }
 
         // Store them in the db
         workoutController.dao().updateType(type)
 
-        // Restart the tracking when GPS was changed
-        if(gpsMode != null) {
+        // Restart the tracking when GPS was changed / extern device was changed to init it correctly
+        if(gpsMode != null || externalDevice != null || externalDeviceType != null) {
             val serviceIntent = Intent(RPout.getAppContext(), WorkoutTrackService::class.java)
             serviceIntent.action = "RESTART"
             ContextCompat.startForegroundService(context, serviceIntent)
         }
     }
+
+    fun deviceDao() = workoutController.deviceDao()
 
     /**
      * Shuts this instance down and removes all created dependencies
@@ -1125,12 +1308,31 @@ class WorkoutManager(private val typeId: Long) {
             if (::locationManagerOneTime.isInitialized) locationManagerOneTime.abort()
             phoneTracking.stopExercise()
 
+            // Device cannot be reused
+            device?.let {
+                it.manager.shutdown()
+                device = null
+            }
+
             typeTracker?.onEnd()
             typeTracker = null
         } catch (ex: Exception) {
             logger.log("w", ex, "Failed to stop exercise")
         }
 
+    }
+
+    fun reconnect() {
+        Thread{
+            device?.let {
+                if(it.connectionState != DeviceConnectionState.CONNECTED) it.manager.connect(it.device)
+            }
+
+            // Request one time location
+            if(healthSupportedCapabilities?.gps == false) {
+                requestOneTimeLocation(RPout.getAppContext())
+            }
+        }.start()
     }
 
     fun requestOneTimeLocation(context: Context) {
@@ -1146,17 +1348,18 @@ class WorkoutManager(private val typeId: Long) {
             notifyGPSConnected(context)
             if (::notificationManager.isInitialized) notificationManager.cancel(NOTIFICATION_NO_GPS_ID)
 
-            synchronized(dataLock) {
-                // Insert into points (workout already started)
-                if (::gpsWorkout.isInitialized && gpsWorkout.points.isNotEmpty()) gpsWorkout.points.last().let { i ->
-                    i.latitude = it.latitude.toFloat()
-                    i.longitude = it.longitude.toFloat()
-                }
+            Thread{
+                synchronized(dataLock) {
+                    workoutData.setLocationOneTime(it)
 
-                // Store the values in last known GPS position. This will be set for all other points
-                // (and also for already stored points by the go server)
-                workoutData.setLocationOneTime(it)
-            }
+                    // When already initialized, update the workout with the location data
+                    if (::gpsWorkout.isInitialized) {
+                        gpsWorkout.latitude = it.latitude
+                        gpsWorkout.longitude = it.longitude
+                        workoutController.dao().updateWorkout(gpsWorkout)
+                    }
+                }
+            }.start()
         }, onFailure = {
             logger.log("d", "Getting one time location failed. Pushing notification to retry")
             if (!::notificationManager.isInitialized) {
@@ -1275,16 +1478,16 @@ enum class State {
  * SupportedCapabilities states which capabilities are supported on the current device
  */
 data class SupportedCapabilities(
-    val heartRate: Boolean,
-    val heartRateLive: Boolean,
-    val totalSteps: Boolean,
-    val autoPause: Boolean,
-    val gps: Boolean,
-    val speed: Boolean,
-    val elevation: Boolean,
-    val totalDistance: Boolean,
-    val elevationGain: Boolean,
-    val elevationLoss: Boolean
+    val heartRate: Boolean = false,
+    val heartRateLive: Boolean = false,
+    val totalSteps: Boolean = false,
+    val autoPause: Boolean = false,
+    val gps: Boolean = false,
+    val speed: Boolean = false,
+    val elevation: Boolean = false,
+    val totalDistance: Boolean = false,
+    val elevationGain: Boolean = false,
+    val elevationLoss: Boolean = false
 ) {
     override fun toString(): String {
         return "heartRate = $heartRate (live = $heartRateLive), steps = $totalSteps, autoPause = $autoPause, gps = $gps, speed = $speed, elevation = $elevation (up = $elevationGain, down = $elevationLoss)"

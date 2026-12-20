@@ -37,6 +37,8 @@ interface WorkoutDao {
     // Workout
     @Query("SELECT * FROM gpsworkout WHERE wasSynchronized = 0 AND isFinished = 1")
     fun getUnsyncedWorkouts(): List<GpsWorkout>
+    @Query("SELECT * FROM gpsWorkout WHERE isExternal = 1 AND isFinished = 0")
+    fun getUnfinishedExternalWorkouts(): List<GpsWorkout>
     @Query("SELECT * FROM gpsWorkoutStep WHERE workoutId = :workoutId")
     fun getWorkoutPoints(workoutId: Long): List<GpsWorkoutPoint>
     @Query("SELECT type FROM ( SELECT type, MAX(startTime) as \"time\" FROM gpsWorkout group by type ORDER BY \"time\" DESC LIMIT 6)")
@@ -44,7 +46,7 @@ interface WorkoutDao {
     @Query("SELECT * FROM gpsWorkout WHERE wasSynchronized = 1 AND startTime > strftime('%s', 'now') - 60 * 60 * 12 ORDER BY startTime DESC LIMIT 3")
     fun getMergableWorkouts(): List<GpsWorkout>
     @Query("SELECT * FROM gpsWorkout WHERE id = :id")
-    fun getWorkout(id: Long): GpsWorkout
+    fun getWorkout(id: Long): GpsWorkout?
     @Query("SELECT * FROM gpsWorkout WHERE serverId = :id")
     fun getWorkoutByServerId(id: Long): GpsWorkout
     @Query("DELETE FROM gpsWorkout WHERE id = :id")
@@ -66,6 +68,6 @@ interface WorkoutDao {
     @Query("SELECT COUNT(*) FROM gpsWorkoutStep WHERE workoutId = :workoutId AND uploaded = 0")
     fun getUnuploadedWorkoutPointCount(workoutId: Long): Int
 
-    @Query("UPDATE gpsWorkout SET isFinished = 1 WHERE isFinished = 0")
+    @Query("UPDATE gpsWorkout SET isFinished = 1 WHERE isFinished = 0 AND isExternal = 0")
     fun finishAllWorkouts()
 }

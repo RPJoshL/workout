@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Ignore
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
+import de.rpjosh.rpout.android.shared.devices.Device
 import de.rpjosh.rpout.android.shared.helper.TimeHelper
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -13,7 +14,17 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.util.TimeZone
 
-@Entity(tableName = "gpsWorkout")
+@Entity(
+    tableName = "gpsWorkout",
+    foreignKeys = [
+        ForeignKey(
+            entity = Device::class,
+            parentColumns = ["id"],
+            childColumns = ["deviceId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ]
+)
 data class GpsWorkout(
 
     /** Internal ID of this workout */
@@ -23,13 +34,17 @@ data class GpsWorkout(
     @ColumnInfo(defaultValue = "0")
     var serverId: Long = 0,
 
-    val type: Long,
+    var type: Long = 0,
 
     /** Whether this workout entry was already synchronized */
     var wasSynchronized: Boolean = false,
 
     /** Whether this workout entry is already finished */
-    @Volatile var isFinished: Boolean = false,
+    @field:Volatile var isFinished: Boolean = false,
+
+    /** Whether this workout is tracked by an external device only. No workout session is started on this device. The app is only a "controller" */
+    @ColumnInfo(defaultValue = "0")
+    var isExternal: Boolean = false,
 
     /** Unix time stamp (seconds) this workout was started */
     @ColumnInfo(defaultValue = "0")
@@ -48,11 +63,32 @@ data class GpsWorkout(
     @ColumnInfo(defaultValue = "0")
     var useDeviceData: Boolean = false,
     @ColumnInfo(defaultValue = "0")
-    var useHighSamplingInterval: Boolean = false
-) {
+    var useHighSamplingInterval: Boolean = false,
+
+    /** Reference to the external device used for this workout */
+    @ColumnInfo(index = true)
+    var deviceId: Long? = null,
+
+    /** External device name used during workout push */
+    var externalDevice: String? = null,
+
+    /** Data type that was received from the external device */
+    var externalDeviceSource: String? = null,
+
+    /** Tracking device model name (e.g. Google Pixel Watch 3) */
+    var device: String? = null,
+
+    /** Location the workout was started when the points doesn't have one */
+    @ColumnInfo(defaultValue = "0.0")
+    var latitude: Double = 0.0,
+
+    /** Location the workout was started when the points doesn't have one */
+    @ColumnInfo(defaultValue = "0.0")
+    var longitude: Double = 0.0,
+
     @Ignore
     var points: MutableList<GpsWorkoutPoint> = arrayListOf()
-
+) {
     /** Returns a copy of this workout with an empty points list */
     fun withoutPoints(): GpsWorkout {
         val workout = copy()
@@ -84,14 +120,14 @@ data class GpsWorkoutPoint(
     val unixTime: Long,
 
     val time: String,
-    var elevation: Int,
-    var latitude: Float,
-    var longitude: Float,
+    var elevation: Int = 0,
+    var latitude: Float = 0f,
+    var longitude: Float = 0f,
     var horizontalAccuracy: Float? = null,
     var heartRate: Int,
     /** Heart rate from an external sensor (will be preferred over the internal one) */
     var heartRateExternal: Int? = null,
-    var steps: Int,
+    var steps: Int = 0,
     @ColumnInfo(defaultValue = "0")
     var totalDistance: Int = 0,
     @ColumnInfo(defaultValue = "0")
@@ -101,9 +137,13 @@ data class GpsWorkoutPoint(
     @ColumnInfo(defaultValue = "0")
     var uploaded: Boolean = false,
 
-    /** Unix timestamp (in milliseconds) from which root point was mainly filled. It's only used internally  */
+    /** Unix timestamp (in milliseconds) from which root point was mainly filled for remote GPS tracking. It's only used internally  */
     @ColumnInfo(defaultValue = "0")
     var refUnixTime: Long = 0,
+
+    /** Unix timestamp (in milliseconds) from which root point was mainly filled from an external device. It's only used internally  */
+    @ColumnInfo(defaultValue = "0")
+    var refUnixTimeDevice: Long = 0,
 
     /** Stored as "relative timestamp to point,x,y,z,..."
      * Values are a signed Int16, scaled in g: 2048 = 1 g (9.80665 m/s²)
@@ -138,7 +178,7 @@ data class GpsWorkoutPoint(
      * and aren't a fixed value for RPout
      */
     fun isEmpty(): Boolean {
-        return elevation == 0 && heartRate == 0 && longitude == 0f && latitude == 0f && acceleration == null
+        return elevation == 0 && heartRate == 0 && (heartRateExternal == null || heartRateExternal == 0) && longitude == 0f && latitude == 0f && acceleration == null
     }
 
     override fun toString(): String {

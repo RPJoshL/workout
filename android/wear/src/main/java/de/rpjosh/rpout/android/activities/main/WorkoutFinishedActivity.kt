@@ -147,17 +147,23 @@ class WorkoutFinishedActivity: ComponentActivity() {
     /** Whether an upload is currently in progress to avoid concurrent uploads */
     private val isUploading = AtomicBoolean(false)
 
-    private lateinit var manager: WorkoutManager
+    private var manager: WorkoutManager? = null
     private var serviceStopped: Boolean = false
+
+    companion object {
+        const val KEY_WORKOUT_ID = "workoutId"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
 
         super.onCreate(savedInstanceState)
 
-        // No workout manager available
-        val managerNull = WorkoutManager.workoutManager
-        if (managerNull == null) {
+        val intentWorkoutId = intent.getLongExtra(KEY_WORKOUT_ID, 0L)
+        val manager = WorkoutManager.workoutManager
+
+        // No workout manager and no workout id available
+        if (intentWorkoutId == 0L && manager == null) {
             alreadyExited = true
             finish()
 
@@ -166,7 +172,6 @@ class WorkoutFinishedActivity: ComponentActivity() {
 
             return
         }
-        manager = managerNull
 
         Singleton.appController.injection.inject(WorkoutFinishedActivity::class.java, null, false, this)
         connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -186,21 +191,48 @@ class WorkoutFinishedActivity: ComponentActivity() {
 
         // Handle finish
         scope.launch {
-            manager.stop()
-            stopWorkoutService()
-
-            // Finish workout, update state and sync workout to server
             var workout: GpsWorkout
-            synchronized(manager.dataLock) {
-                workout = manager.gpsWorkout.copy()
-                workoutController.dao().updateWorkout(workout)
-                workout.points = workoutController.dao().getWorkoutPoints(manager.gpsWorkout.id).toMutableList()
 
-                // Calculate heart rate zones
-                manager.workoutSummary.heartRateZones = manager.workoutSummary.getHeartRateZoneStats(workout.points)
+            if (manager != null && intentWorkoutId == 0L) {
+                manager.stop()
+                stopWorkoutService()
 
-                // Set value for UI
-                workoutSummary.value = manager.workoutSummary
+                synchronized(manager.dataLock) {
+                    workout = manager.gpsWorkout.copy()
+                    workoutController.dao().updateWorkout(workout)
+                    workout.points = workoutController.dao().getWorkoutPoints(manager.gpsWorkout.id).toMutableList()
+
+                    manager.workoutSummary.heartRateZones = manager.workoutSummary.getHeartRateZoneStats(workout.points)
+
+                    workoutSummary.value = manager.workoutSummary
+                    lastWorkouts.value = workoutController.dao().getMergableWorkouts()
+                    workoutTypes.value = workoutController.dao().getAllTypes()
+                }
+            } else {
+                // Service is not running
+                serviceStopped = true
+
+                val dbWorkout = workoutController.dao().getWorkout(intentWorkoutId)
+                if (dbWorkout == null) {
+                    alreadyExited = true
+                    finish()
+                    return@launch
+                }
+
+                workout = dbWorkout
+                workout.points = workoutController.dao().getWorkoutPoints(workout.id).toMutableList()
+
+                val summary = WorkoutSummary(
+                    id = workout.serverId,
+                    typeId = workout.type,
+                    duration = (workout.endTime - workout.startTime).toInt(),
+                    steps = workout.points.maxOfOrNull { it.steps } ?: 0,
+                    heartRateAv = if (workout.points.any { it.heartRate > 0 }) workout.points.filter { it.heartRate > 0 }.map { it.heartRate }.average().toInt() else 0,
+                    heartRateMax = workout.points.maxOfOrNull { it.heartRate } ?: 0
+                )
+                summary.heartRateZones = summary.getHeartRateZoneStats(workout.points)
+
+                workoutSummary.value = summary
                 lastWorkouts.value = workoutController.dao().getMergableWorkouts()
                 workoutTypes.value = workoutController.dao().getAllTypes()
             }

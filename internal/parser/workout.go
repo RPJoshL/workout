@@ -77,7 +77,8 @@ type value struct {
 	// Index within the input data
 	index int
 
-	heartRate int
+	heartRate          int
+	heartRateSecondary int
 
 	// elevation in meters
 	elevation int
@@ -154,6 +155,10 @@ func (v value) ToDetails() models.WorkoutDetails {
 		rtc.HeartRate = null.IntFrom(int64(v.heartRate))
 	}
 
+	if v.heartRateSecondary != 0 {
+		rtc.HeartRateSecondary = null.IntFrom(int64(v.heartRateSecondary))
+	}
+
 	// Add steps
 	if v.stepCount > 0 {
 		rtc.StepCount = null.IntFrom(int64(v.stepCount))
@@ -164,7 +169,6 @@ func (v value) ToDetails() models.WorkoutDetails {
 func (p *workoutParser) newValueFromGpxPoint(point models.GpxPoint, index int) value {
 	rtc := value{
 		index:              index,
-		heartRate:          point.HeartRate,
 		elevation:          point.Elevation,
 		lat:                float64(point.Lat),
 		long:               float64(point.Lon),
@@ -182,6 +186,14 @@ func (p *workoutParser) newValueFromGpxPoint(point models.GpxPoint, index int) v
 	}
 	if p.useSpeedDeviceData {
 		rtc.speed = int64(point.Speed)
+	}
+
+	// Prefer heart rate from external device
+	if point.HeartRateExternal > 0 {
+		rtc.heartRate = point.HeartRateExternal
+		rtc.heartRateSecondary = point.HeartRate
+	} else {
+		rtc.heartRate = point.HeartRate
 	}
 
 	return rtc
@@ -226,11 +238,14 @@ func Workout(workout *models.GpxFile, user *models.User, db *dbutils.Db, paiScor
 	rtc := &models.Workout{
 		// The ID is only set for an ongoing workout where
 		// the workout header already exists within the database
-		Id:     workout.Id,
-		TypeId: workout.Type,
-		UserId: user.Id,
-		Start:  workout.Points[0].Timestamp,
-		End:    workout.Points[len(workout.Points)-1].Timestamp,
+		Id:                   workout.Id,
+		TypeId:               workout.Type,
+		UserId:               user.Id,
+		Start:                workout.Points[0].Timestamp,
+		End:                  workout.Points[len(workout.Points)-1].Timestamp,
+		DeviceName:           workout.Device,
+		ExternalDeviceName:   workout.ExternalDevice,
+		ExternalDeviceSource: workout.ExternalDeviceSource,
 	}
 
 	// Prepare values
@@ -284,8 +299,19 @@ func Workout(workout *models.GpxFile, user *models.User, db *dbutils.Db, paiScor
 	processor.PostProcess(rtc)
 
 	// Get the nearest city based on the starting point
-	start := rtc.WorkoutDetails[0]
-	city, err := GetNearestCity(start.Longitude, start.Latitude, 20000, db)
+	lat, lon := rtc.WorkoutDetails[0].Latitude, rtc.WorkoutDetails[0].Longitude
+
+	if lat == 0 && lon == 0 {
+		lat = workout.Latitude
+		lon = workout.Longitude
+
+		// Also store this position within the first point as we don't have another field
+		// to store this info
+		rtc.WorkoutDetails[0].Latitude = lat
+		rtc.WorkoutDetails[0].Longitude = lon
+	}
+
+	city, err := GetNearestCity(lon, lat, 20000, db)
 	if err != nil {
 		logger.Warning("Could not get nearest city: %s", err)
 	} else {
@@ -543,11 +569,20 @@ func (p *workoutParser) movingAverage(index int) value {
 	all = append(all, after...)
 
 	// And calculate average
-	heartrates, elevation, speed := make([]int, 0, len(all)), make([]int, 0, len(all)), make([]int, 0, len(all))
+	heartrates, heartRateSecondary, elevation, speed := make([]int, 0, len(all)), make([]int, 0, len(all)), make([]int, 0, len(all)), make([]int, 0, len(all))
 
 	// Build all data
 	for _, pp := range all {
-		heartrates = append(heartrates, pp.HeartRate)
+		if pp.HeartRateExternal > 0 {
+			heartrates = append(heartrates, pp.HeartRateExternal)
+
+			if pp.HeartRate > 0 {
+				heartRateSecondary = append(heartRateSecondary, pp.HeartRate)
+			}
+		} else {
+			heartrates = append(heartrates, pp.HeartRate)
+		}
+
 		elevation = append(elevation, pp.Elevation)
 		speed = append(speed, pp.Speed)
 	}
@@ -556,6 +591,7 @@ func (p *workoutParser) movingAverage(index int) value {
 	rtc := value{
 		index:              index,
 		heartRate:          avgInt(heartrates...),
+		heartRateSecondary: avgInt(heartRateSecondary...),
 		elevation:          avgInt(elevation...),
 		lat:                float64(current.Lat),
 		long:               float64(current.Lon),
@@ -819,6 +855,10 @@ func avg(vals ...int) float64 {
 }
 
 func avgInt(vals ...int) int {
+	if len(vals) == 0 {
+		return 0
+	}
+
 	return int(math.Round(avg(vals...)))
 }
 

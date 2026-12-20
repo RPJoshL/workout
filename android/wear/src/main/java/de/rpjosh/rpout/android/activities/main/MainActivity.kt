@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -58,6 +59,7 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
@@ -91,7 +93,12 @@ import kotlin.math.ceil
 import androidx.core.graphics.toColorInt
 import androidx.core.graphics.createBitmap
 import de.rpjosh.rpout.android.activities.main.workoutstart.WorkoutStartActivity
+import de.rpjosh.rpout.android.activities.main.workouttracking.ExternalWorkoutActivity
 
+data class LastWorkoutItem(
+    val typeId: Long,
+    val externalWorkoutId: Long? = null
+)
 
 class MainActivity : ComponentActivity(), WearMessageReceiver {
 
@@ -107,7 +114,7 @@ class MainActivity : ComponentActivity(), WearMessageReceiver {
     private lateinit var metricController: MetricController
 
     private val activityTypes = mutableStateListOf<WorkoutType>()
-    private val lastActivityTypes = mutableStateListOf<Long>()
+    private val lastActivityItems = mutableStateListOf<LastWorkoutItem>()
 
     // Androids permission contract helper to ask for permissions easily
     private val requestPermissionLauncher =
@@ -141,7 +148,7 @@ class MainActivity : ComponentActivity(), WearMessageReceiver {
 
         setContent {
             RPoutTheme {
-                ActivityList(activityTypes, lastActivityTypes) { onActivityClicked(it) }
+                ActivityList(activityTypes, lastActivityItems) { onActivityClicked(it) }
             }
         }
 
@@ -254,19 +261,32 @@ class MainActivity : ComponentActivity(), WearMessageReceiver {
     }
 
     fun setLastActivityTypes() {
-        val res = workoutController.dao().getLastWorkoutTypes()
-        val newLastTypes = if (workoutController.dao().getUnsyncedWorkouts().isEmpty()) {
-            res
-        } else if (res.isNotEmpty()) {
-            // Add a dummy "sync" SVG icon
-            arrayListOf(TYPE_ID_SYNC).plus(res.subList(0, if (res.size >= 6) 5 else res.size))
-        } else {
-            listOf(TYPE_ID_SYNC)
+        val externalWorkouts = workoutController.dao().getUnfinishedExternalWorkouts()
+        val lastTypes = workoutController.dao().getLastWorkoutTypes()
+        val unsyncedCount = workoutController.dao().getUnsyncedWorkouts().size
+
+        val newItems = mutableListOf<LastWorkoutItem>()
+
+        // Add unfinished external workouts
+        externalWorkouts.forEach { workout ->
+            newItems.add(LastWorkoutItem(typeId = workout.type, externalWorkoutId = workout.id))
+        }
+
+        // Add sync button if unsynced workouts exist
+        if (unsyncedCount > 0) {
+            newItems.add(LastWorkoutItem(typeId = TYPE_ID_SYNC))
+        }
+
+        // Add recent activity types
+        lastTypes.forEach { typeId ->
+            if (newItems.none { it.typeId == typeId && it.externalWorkoutId == null }) {
+                newItems.add(LastWorkoutItem(typeId = typeId))
+            }
         }
 
         runOnUiThread {
-            lastActivityTypes.clear()
-            lastActivityTypes.addAll(newLastTypes)
+            lastActivityItems.clear()
+            lastActivityItems.addAll(newItems.take(6))
         }
     }
 
@@ -315,9 +335,10 @@ class MainActivity : ComponentActivity(), WearMessageReceiver {
 }
 
 @Composable
-fun ActivityList(activityTypes: List<WorkoutType>, lastActivityTypes: List<Long>, onClick: (id: Long) -> Unit) {
+fun ActivityList(activityTypes: List<WorkoutType>, lastActivityItems: List<LastWorkoutItem>, onClick: (id: Long) -> Unit) {
     val listState = remember { ScalingLazyListState() }
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     val configuration = LocalConfiguration.current
     val scale = (configuration.screenWidthDp / 192f).coerceAtLeast(1.0f)
@@ -330,17 +351,37 @@ fun ActivityList(activityTypes: List<WorkoutType>, lastActivityTypes: List<Long>
 
     // Sort activity types by name
     val sortedActivityTypes = remember { derivedStateOf { activityTypes.toList().filter { it.id != MainActivity.TYPE_ID_SYNC }.sortedBy { it.getName(Tr.getUsedLanguage()) } } }
-    val resolvedLastActivityTypes = remember { derivedStateOf {
+    val resolvedLastActivityItems = remember { derivedStateOf {
         val types = activityTypes.toList()
 
-        lastActivityTypes.toList().mapNotNull { id ->
-            // Find activity type with provided ID
-            types.find { id == it.id }
+        lastActivityItems.toList().mapNotNull { lastItem ->
+            val type = types.find { lastItem.typeId == it.id }
+            if (type != null) {
+                Pair(lastItem, type)
+            } else null
         }
     }}
 
     ScreenScaffold(
         scrollState = listState,
+        edgeButton = {
+            EdgeButton(
+                onClick = {
+                    val intent = Intent(context, de.rpjosh.rpout.android.activities.main.settings.SettingsActivity::class.java)
+                    context.startActivity(intent)
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = backgroundLighter
+                )
+            ) {
+                Icon(
+                    modifier = Modifier.size(32.dp),
+                    painter = painterResource(R.drawable.settings),
+                    contentDescription = "Settings",
+                    tint = text
+                )
+            }
+        }
     ) {
         ScalingLazyColumn(
             modifier = Modifier.fillMaxWidth(),
@@ -350,7 +391,7 @@ fun ActivityList(activityTypes: List<WorkoutType>, lastActivityTypes: List<Long>
                 top = 5.dp,
                 start = 12.dp,
                 end = 12.dp,
-                bottom = 45.dp
+                bottom = 65.dp
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -362,21 +403,32 @@ fun ActivityList(activityTypes: List<WorkoutType>, lastActivityTypes: List<Long>
                 SectionHeader(text = stringResource(R.string.main_lastTypes))
             }
 
-            items(ceil(resolvedLastActivityTypes.value.size / 3.0).toInt()) { index ->
+            items(ceil(resolvedLastActivityItems.value.size / 3.0).toInt()) { index ->
                 Row(
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    for (i in index * 3 until resolvedLastActivityTypes.value.size step 1) {
+                    for (i in index * 3 until resolvedLastActivityItems.value.size step 1) {
                         if (i > (index * 3) + 2) break
 
-                        val item = resolvedLastActivityTypes.value[i]
+                        val (lastItem, item) = resolvedLastActivityItems.value[i]
                         val isFirst = (i == 0)
+                        val isExternal = (lastItem.externalWorkoutId != null)
+
+                        val handleItemClick = {
+                            if (isExternal) {
+                                context.startActivity(Intent(context, ExternalWorkoutActivity::class.java).apply {
+                                    putExtra(ExternalWorkoutActivity.KEY_WORKOUT_ID, lastItem.externalWorkoutId)
+                                })
+                            } else {
+                                onClick(item.id)
+                            }
+                        }
 
                         Button(
-                            onClick = { onClick(item.id) },
+                            onClick = handleItemClick,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = backgroundLighter
                             ),
@@ -388,6 +440,12 @@ fun ActivityList(activityTypes: List<WorkoutType>, lastActivityTypes: List<Long>
                                 .width(48.dp * scale)
                                 .height(48.dp * scale)
                                 .then(
+                                    // Highlight running workouts for external devices
+                                    if (isExternal) {
+                                        Modifier.border(2.dp * scale, textBlue, RoundedCornerShape(50))
+                                    } else Modifier
+                                )
+                                .then(
                                     if (isFirst) {
                                         Modifier.oneHandedGesture(
                                             gestureConfiguration = gestureConfig,
@@ -397,7 +455,7 @@ fun ActivityList(activityTypes: List<WorkoutType>, lastActivityTypes: List<Long>
                                                     gestureIndicatorState.showIndicator()
                                                 }
                                             },
-                                            onGesture = { onClick(item.id) }
+                                            onGesture = handleItemClick
                                         )
                                     } else Modifier
                                 ),
@@ -453,6 +511,10 @@ fun ActivityList(activityTypes: List<WorkoutType>, lastActivityTypes: List<Long>
                         text = item.getName(Tr.getUsedLanguage())
                     )
                 }
+            }
+
+            item(key = "spacer"){
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }
@@ -545,15 +607,14 @@ val sampleActivityTypes = mutableListOf(
 @WearPreview
 @Composable
 fun DefaultPreview() {
-    val lastActivityTypes = remember { mutableStateListOf<Long>(0, 1, 2, 3, 0, 1) }
-
-    Thread {
-        for (i in 0 until 5 step 1) {
-            Thread.sleep(5000)
-            if (lastActivityTypes.size == 1) lastActivityTypes.add(1)
-            else lastActivityTypes.remove(1)
-        }
-    }.start()
+    val sampleLastItems = remember {
+        mutableStateListOf(
+            LastWorkoutItem(typeId = 0L, externalWorkoutId = 100L),
+            LastWorkoutItem(typeId = 1L),
+            LastWorkoutItem(typeId = 2L),
+            LastWorkoutItem(typeId = 3L)
+        )
+    }
 
     RPoutTheme {
         Box(
@@ -563,7 +624,7 @@ fun DefaultPreview() {
         ) {
             ActivityList(
                 activityTypes = sampleActivityTypes,
-                lastActivityTypes = lastActivityTypes,
+                lastActivityItems = sampleLastItems,
                 onClick = {}
             )
         }

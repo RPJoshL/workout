@@ -12,6 +12,8 @@ import androidx.health.services.client.data.ExerciseState
 import androidx.health.services.client.data.ExerciseUpdate
 import androidx.health.services.client.data.LocationData
 import androidx.health.services.client.data.SampleDataPoint
+import de.rpjosh.rpout.android.shared.devices.DeviceConnectionState
+import de.rpjosh.rpout.android.shared.devices.DeviceStateObserver
 import de.rpjosh.rpout.android.shared.helper.TimeHelper
 import de.rpjosh.rpout.android.shared.models.ActivityType
 import de.rpjosh.rpout.android.shared.models.HeartRateZone
@@ -90,6 +92,9 @@ class Workout {
     }
 
     val heartRate = ColoredWorkoutPoint(Duration.ofMillis(0), mutableIntStateOf(0), mutableStateOf(Color.White))
+    // Heart rate from external device
+    val heartRateExternal = ColoredWorkoutPoint(Duration.ofMillis(0), mutableIntStateOf(0), mutableStateOf(Color.White))
+
     val location = WorkoutPoint(Duration.ofMillis(0), mutableStateOf(LocationData(0.0, 0.0)))
     val elevation = WorkoutPoint(Duration.ofMillis(0), mutableIntStateOf(0))
     val distance = WorkoutPoint(Duration.ofMillis(0), mutableIntStateOf(0))
@@ -98,8 +103,14 @@ class Workout {
     val activeDuration = mutableStateOf( ExerciseUpdate.ActiveDurationCheckpoint(time = Instant.now(), activeDuration = Duration.ofMillis(0)) )
     val exerciseState = mutableStateOf( ExerciseState.PREPARING )
 
+    val deviceState = mutableStateOf(DeviceConnectionState.DISCONNECTED)
+
     fun setHeartRate(v: SampleDataPoint<Double>) {
         heartRate.setValue(v.value.toInt(), v.timeDurationFromBoot, HeartRateZone.getZone(v.value.toInt()).color)
+    }
+
+    fun setHeartRateExternal(value: Double, unixTimeMillis: Long) {
+        heartRateExternal.setValue(value.toInt(), Duration.ofMillis(TimeHelper.getBootTimeFromUnixTimeMillis(unixTimeMillis)), HeartRateZone.getZone(value.toInt()).color)
     }
 
     fun setLocation(v:  SampleDataPoint<LocationData>) {
@@ -109,7 +120,7 @@ class Workout {
     fun setLocationOneTime(v: Location) {
         // Transform to location data
         val locationData = LocationData(v.latitude, v.longitude, v.altitude, v.bearing.toDouble())
-        location.setValue(locationData, Duration.ofMillis(TimeHelper.getBootTimeFromUnixTime(v.time / 1000)))
+        location.setValue(locationData, Duration.ofMillis(TimeHelper.getBootTimeFromUnixTimeMillis(v.time)))
     }
 
     fun setElevation(v: SampleDataPoint<Double>) {

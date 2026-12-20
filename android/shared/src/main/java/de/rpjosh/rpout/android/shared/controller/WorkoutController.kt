@@ -36,6 +36,10 @@ class WorkoutController: BaseDataController() {
         return db.WorkoutDao()
     }
 
+    fun deviceDao(): de.rpjosh.rpout.android.shared.persistence.DeviceDao {
+        return db.deviceDao()
+    }
+
     /**
      * Returns all available workout types of RPout.
      *
@@ -121,6 +125,20 @@ class WorkoutController: BaseDataController() {
      */
     fun pushWorkout(workout: GpsWorkout): WorkoutSummary? {
         logger.log("d", "Starting to push workout (#${workout.id} / #${workout.serverId}) with ${workout.points.size} points")
+
+        // Set tracking device name
+        if (workout.device.isNullOrEmpty()) {
+            workout.device = android.os.Build.MODEL
+        }
+
+        // Set device name for external Sensor (like Polar H10) if available
+        if (workout.externalDevice.isNullOrEmpty() && workout.deviceId != null) {
+            val linkedDevice = db.deviceDao().getDeviceById(workout.deviceId!!)
+
+            if (linkedDevice != null) {
+                workout.externalDevice = linkedDevice.name
+            }
+        }
 
         val setWorkoutSynced = { serverId: Long ->
             workout.wasSynchronized = true

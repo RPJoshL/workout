@@ -49,7 +49,7 @@ func (a *Api) GetWorkoutNewEditData(existingWorkout int) (work *workoutNewEditDa
 
 // CreateWorkoutByApi creates a new workout by the provided GPX file
 // and returns the header of the created workout
-func (a *Api) CreateWorkoutByApi(file models.GpxFile, trans *dbutils.Db) (*models.Workout, errors.Error) {
+func (a *Api) CreateWorkoutByApi(file *models.GpxFile, trans *dbutils.Db) (*models.Workout, errors.Error) {
 	if file.Type != 0 {
 		// Validate type
 		if err := a.validateType(file.Type); err != nil {
@@ -74,7 +74,7 @@ func (a *Api) CreateWorkoutByApi(file models.GpxFile, trans *dbutils.Db) (*model
 	}
 
 	// Downsample
-	workout, e := parser.Workout(&file, a.R().User.User, a.R().Db, paiScoreWeek)
+	workout, e := parser.Workout(file, a.R().User.User, a.R().Db, paiScoreWeek)
 	if e != nil {
 		return nil, e.GetErrorStruct().Log("Failed to downsample workout / parse workout file", e, a)
 	}

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.Animatable
@@ -27,8 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.wear.compose.foundation.pager.HorizontalPager
 import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,11 +52,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.lifecycleScope
 import androidx.wear.compose.material3.AnimatedPage
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureAction
@@ -69,14 +70,22 @@ import de.rpjosh.rpout.android.R
 import de.rpjosh.rpout.android.RPout
 import de.rpjosh.rpout.android.Singleton
 import de.rpjosh.rpout.android.activities.components.GpsStatusIndicator
+import de.rpjosh.rpout.android.activities.components.IndicatorTypes
+import de.rpjosh.rpout.android.activities.main.workouttracking.ExternalWorkoutActivity
 import de.rpjosh.rpout.android.activities.main.workouttracking.WorkoutTrackingActivity
 import de.rpjosh.rpout.android.activities.theme.RPoutTheme
 import de.rpjosh.rpout.android.activities.theme.backgroundLighter
 import de.rpjosh.rpout.android.activities.theme.error
 import de.rpjosh.rpout.android.activities.theme.textHintDarker
+import de.rpjosh.rpout.android.shared.controller.AppController
+import de.rpjosh.rpout.android.shared.devices.Capability
+import de.rpjosh.rpout.android.shared.devices.Device
+import de.rpjosh.rpout.android.shared.devices.DeviceConnectionState
+import de.rpjosh.rpout.android.shared.models.ExternalDeviceType
 import de.rpjosh.rpout.android.shared.models.GPSMode
 import de.rpjosh.rpout.android.shared.services.Tr
 import de.rpjosh.rpout.android.workout.State
+import de.rpjosh.rpout.android.workout.SupportedCapabilities
 import de.rpjosh.rpout.android.workout.WorkoutManager
 import de.rpjosh.rpout.android.workout.WorkoutTrackService
 import kotlinx.coroutines.CoroutineScope
@@ -84,11 +93,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
 class WorkoutStartActivity : ComponentActivity() {
 
     private lateinit var workoutManager: WorkoutManager
+
+    private var availableDevices: MutableList<Device> = mutableStateListOf()
+    private val isStarting = mutableStateOf(false)
+
+    // Manager that is already initialized
+    private val managerForUI = mutableStateOf<WorkoutManager?>(null)
 
     /** Whether the workout is already started -> don't stop exercise */
     @Volatile private var isStarted = false
@@ -132,6 +148,14 @@ class WorkoutStartActivity : ComponentActivity() {
             workoutManager.init()
             WorkoutManager.workoutManager = workoutManager
 
+            // Load available devices
+            val devices = workoutManager.deviceDao().getAllDevices()
+
+            runOnUiThread {
+                availableDevices.addAll(devices)
+                managerForUI.value = workoutManager
+            }
+
             // Start the tracking
             val serviceIntent = Intent(RPout.getAppContext(), WorkoutTrackService::class.java)
             serviceIntent.action = "START"
@@ -140,12 +164,41 @@ class WorkoutStartActivity : ComponentActivity() {
 
         setContent {
             RPoutTheme {
-                WorkoutStartScreen(workoutManager) { onStartExercise() }
+                WorkoutStartScreen(managerForUI.value, availableDevices, isStarting) { onStartExercise() }
             }
         }
     }
 
     private fun onStartExercise() {
+        // Special flow for external workouts as we don't use the exercise client
+        if(workoutManager.type.getExternalDeviceType() == ExternalDeviceType.EXTERNAL_WORKOUT) {
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        workoutManager.startExternal()
+                    }
+
+                    val intent = Intent(this@WorkoutStartActivity, ExternalWorkoutActivity::class.java).apply{
+                        putExtra(ExternalWorkoutActivity.KEY_WORKOUT_ID, workoutManager.gpsWorkout.id)
+                    }
+                    startActivity(intent)
+
+                    // Workout will be finished in onPause
+                    finish()
+                } catch (e: Exception) {
+                    AppController.logger.log("e", e, "Failed to start offline workout")
+                    runOnUiThread {
+                        Toast.makeText(this@WorkoutStartActivity, "Error", Toast.LENGTH_LONG).show()
+
+                        // So the user has the possibility to try again
+                        isStarting.value = false
+                    }
+                }
+            }.start()
+
+            return
+        }
+
         isStarted = true
         val intent = Intent(this, WorkoutTrackingActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -183,15 +236,26 @@ class WorkoutStartActivity : ComponentActivity() {
 }
 
 @Composable
-fun WorkoutStartScreen(manager: WorkoutManager, onStart: () -> Unit) {
+fun WorkoutStartScreen(manager: WorkoutManager?, availableDevices: List<Device>, isStarting: MutableState<Boolean>, onStart: () -> Unit) {
     val scope = rememberCoroutineScope()
 
-    val gpsMode = remember { mutableStateOf(manager.type.getGPSMode()) }
+    // States that are shared between the two pages and must be in sync
+    val gpsMode = remember(manager) { mutableStateOf(manager?.type?.getGPSMode() ?: GPSMode.DEFAULT) }
+    val externalDeviceType = remember(manager) { mutableStateOf(
+        if(manager?.type?.externalDevice != null) manager.type.getExternalDeviceType() else ExternalDeviceType.NONE
+    )}
+    val externalDevice = remember(manager) { mutableStateOf(manager?.type?.externalDevice) }
+    val selectedDevice = availableDevices.find { it.id == externalDevice.value }
+
     val pagerState = rememberPagerState { 2 }
 
     AppScaffold(
         timeText = {}
     ) {
+        if(manager == null) {
+            return@AppScaffold
+        }
+
         ScreenScaffold {
             HorizontalPager(
                 state = pagerState,
@@ -200,11 +264,20 @@ fun WorkoutStartScreen(manager: WorkoutManager, onStart: () -> Unit) {
                 AnimatedPage(index, pagerState) {
                     when(index) {
                         0 -> StartPage(
-                            manager, gpsMode,
+                            manager, gpsMode, externalDeviceType,
+                            externalDevice = selectedDevice,
+                            isStarting = isStarting,
                             onGoToSettings = { scope.launch { pagerState.animateScrollToPage(1) } },
                             onStart = onStart
                         )
-                        1 -> SettingsPage(manager, gpsMode, isVisible = pagerState.currentPage == 1)
+                        1 -> SettingsPage(
+                            manager = manager,
+                            gpsMode = gpsMode,
+                            externalDeviceType = externalDeviceType,
+                            externalDevice = externalDevice,
+                            availableDevices = availableDevices,
+                            isVisible = pagerState.currentPage == 1
+                        )
                     }
                 }
             }
@@ -218,18 +291,30 @@ fun WorkoutStartScreen(manager: WorkoutManager, onStart: () -> Unit) {
 }
 
 @Composable
-fun StartPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, onGoToSettings: () -> Unit, onStart: () -> Unit) {
+fun StartPage(
+    manager: WorkoutManager,
+    gpsMode: MutableState<GPSMode>,
+    externalDeviceType: MutableState<ExternalDeviceType>,
+    externalDevice: Device?,
+    isStarting: MutableState<Boolean>,
+    onGoToSettings: () -> Unit,
+    onStart: () -> Unit
+) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    /** Whether the GPS signal is already acquired */
-    val gpsConnected by remember { derivedStateOf { manager.state.value == State.READY } }
-    /** Whether the start is disabled */
-    val startDisabled = remember { derivedStateOf { manager.state.value == State.ERROR} }
+    /** Whether the GPS and external devices are connected */
+    val gpsConnected = if (manager.healthSupportedCapabilities?.gps == false) {
+        manager.workoutData.location.value.value.latitude != 0.0
+    } else {
+        manager.state.value == State.READY
+    }
+    val externalDeviceConnected = externalDeviceType.value == ExternalDeviceType.NONE || manager.workoutData.deviceState.value == DeviceConnectionState.CONNECTED
 
-    /** Whether the "start" mode is currently active */
-    val isStarting = remember { mutableStateOf(false) }
     val startingProgress = remember { Animatable(0f) }
+    LaunchedEffect(isStarting.value) {
+        if(!isStarting.value) startingProgress.snapTo(0f)
+    }
 
     val gestureConfig = rememberOneHandedGestureConfiguration(
         action = OneHandedGestureAction.Primary,
@@ -250,10 +335,15 @@ fun StartPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, onGoToSet
         }
     }
 
+    /** Whether the start is disabled */
+    val startDisabled = manager.state.value == State.ERROR || (
+            externalDeviceType.value == ExternalDeviceType.EXTERNAL_WORKOUT && manager.workoutData.deviceState.value != DeviceConnectionState.CONNECTED
+    )
+
     val isPreview = LocalInspectionMode.current
     val onClickStart: () -> Unit = {
         coroutineScope.launch {
-            if (startDisabled.value || isStarting.value) {
+            if (startDisabled || isStarting.value) {
                 return@launch
             }
 
@@ -327,9 +417,17 @@ fun StartPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, onGoToSet
             .padding(start = 2.dp, end = 2.dp),
         contentAlignment = Alignment.Center
     ) {
+        val types = mutableListOf<IndicatorTypes>()
+
+        // We want to indicate one time location requests but doesn't want to display a successfull location request
+        if (manager.healthSupportedCapabilities?.gps == true || !gpsConnected) types.add(IndicatorTypes("GPS", gpsConnected))
+        if (externalDeviceType.value != ExternalDeviceType.NONE) types.add(IndicatorTypes("DEV", externalDeviceConnected))
+
         GpsStatusIndicator(
-            available = gpsConnected,
-            supported = manager.healthSupportedCapabilities?.gps != false,
+            types = types,
+            onClick = {
+                manager.reconnect()
+            }
         )
 
         Column(
@@ -441,7 +539,7 @@ fun StartPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, onGoToSet
                             ),
                         onClick = onClickStart,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (startDisabled.value || isStarting.value) backgroundLighter else manager.typeAccentColor.value
+                            containerColor = if (startDisabled || isStarting.value) backgroundLighter else manager.typeAccentColor.value
                         ),
                     ) {
                         OneHandedGestureClickIndicator(gestureConfig, gestureIndicatorState) {
@@ -456,14 +554,48 @@ fun StartPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, onGoToSet
                 }
 
                 if (!isStarting.value) {
+                    val showExternalDevice = externalDevice != null
+
                     Button(
-                        onClick = { onGoToSettings() },
+                        onClick = {
+                            if(!showExternalDevice) {
+                                onGoToSettings()
+                                return@Button
+                            }
+
+                            val newType = when(externalDeviceType.value) {
+                                ExternalDeviceType.NONE -> ExternalDeviceType.HEART_RATE
+                                ExternalDeviceType.HEART_RATE -> {
+                                    if(externalDevice.getDeviceType()?.capability?.contains(Capability.OFFLINE_WORKOUT) == true) {
+                                        ExternalDeviceType.EXTERNAL_WORKOUT
+                                    } else {
+                                        ExternalDeviceType.NONE
+                                    }
+                                }
+                                ExternalDeviceType.EXTERNAL_WORKOUT -> ExternalDeviceType.NONE
+                            }
+
+                            externalDeviceType.value = newType
+                            Thread{ manager.changeSettings(context, externalDeviceType = newType) }.start()
+                        },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = backgroundLighter),
-                        modifier = Modifier.size(43.dp * scale)
+                        modifier = Modifier
+                            .size(43.dp * scale)
+                            .border(
+                                width = 2.dp,
+                                color = if(!showExternalDevice || externalDeviceType.value == ExternalDeviceType.NONE) Color.Transparent
+                                else if(manager.workoutData.deviceState.value != DeviceConnectionState.CONNECTED) error
+                                else manager.typeAccentColor.value, CircleShape
+                            ),
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.settings),
+                            painter = painterResource(
+                                if(showExternalDevice) {
+                                    if(externalDeviceType.value == ExternalDeviceType.EXTERNAL_WORKOUT) R.drawable.baseline_airplanemode_active_24
+                                    else R.drawable.heart
+                                } else R.drawable.settings
+                            ),
                             contentDescription = "Settings",
                             modifier = Modifier.size(22.dp * scale),
                             tint = manager.typeAccentColor.value
@@ -471,6 +603,8 @@ fun StartPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, onGoToSet
                     }
                 }
             }
+
+            val heartRate = if(externalDeviceType.value == ExternalDeviceType.NONE) manager.workoutData.heartRate else manager.workoutData.heartRateExternal
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -481,12 +615,12 @@ fun StartPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, onGoToSet
                     painter = painterResource(R.drawable.heart),
                     contentDescription = "Heart rate",
                     modifier = Modifier.size(18.dp),
-                    tint = manager.workoutData.heartRate.color.value
+                    tint = heartRate.color.value
                 )
                 Text(
-                    text = manager.workoutData.heartRate.value.value.toString(),
+                    text = heartRate.value.value.toString(),
                     fontSize = 15.sp,
-                    color = manager.workoutData.heartRate.color.value
+                    color = heartRate.color.value
                 )
             }
         }
@@ -496,11 +630,20 @@ fun StartPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, onGoToSet
 @WearPreview
 @Composable
 fun WorkoutStartPreview() {
+    val isStarting = remember { mutableStateOf(false) }
+
     // Initialize dummy workout manager for tests
     val manager = WorkoutManager.forPreview()
+
     manager.type.gpsMode = GPSMode.USE_PHONE.id
+    manager.type.externalDeviceType = ExternalDeviceType.HEART_RATE.id
+
+    manager.type.externalDevice = 20
+    manager.healthSupportedCapabilities = SupportedCapabilities(gps = true)
 
     RPoutTheme {
-        WorkoutStartScreen(manager, {})
+        WorkoutStartScreen(manager, listOf(
+            Device(20, "", "", "")
+        ), isStarting, onStart = {})
     }
 }

@@ -15,8 +15,8 @@
     <!-- Main activity -->
     <string name="main_lastTypes">Last</string>
     <string name="main_allTypes">All</string>
-    <string name="main_gpsConnecting">GPS is connecting</string>
-    <string name="main_gpsConnected">GPS connected</string>
+    <string name="main_gpsConnecting">%1$s is connecting</string>
+    <string name="main_gpsConnected">%1$s connected</string>
     <string name="main_phoneGps">Phone GPS</string>
     <string name="main_noGPS">No GPS</string>
     <string name="main_gpsPhone">Use phone GPS</string>
@@ -46,11 +46,39 @@
 
     <!-- Complication -->
     <string name="complication_step_label">Tägliche Schrittzahl</string>
+    <string name="complication_external_workout_label">External Workout</string>
 
     <!-- Tile -->
     <string name="tile_pai_label">PAI progression</string>
     <string name="tile_pai_description">Shows your PAI progression for the last seven days</string>
     <string name="tilte_pai_notSynced">No PAI values synced</string>
+
+    <!-- Settings & Sensors -->
+    <string name="settings_sensors_section">Sensors</string>
+    <string name="settings_connect_sensor">Connect sensor</string>
+    <string name="sensor_add_title">Add sensor</string>
+    <string name="sensor_select_type">Select sensor type</string>
+    <string name="sensor_search_devices">Search for devices</string>
+    <string name="sensor_type_title">Select type</string>
+    <string name="sensor_title">Sensor</string>
+    <string name="sensor_type_label">Type: %1$s</string>
+    <string name="sensor_id_label">ID: %1$s</string>
+    <string name="sensor_delete">Delete</string>
+    <string name="sensor_unknown">Unknown sensor</string>
+    <string name="sensor_searching">Searching...</string>
+    <string name="sensor_found_devices">Found devices</string>
+    <string name="sensor_no_devices">No devices found</string>
+    <string name="sensor_status_connecting">Connecting...</string>
+    <string name="sensor_status_connected">Connected</string>
+    <string name="sensor_choose">Select sensor</string>
+    <string name="sensor_deselect">No sensor</string>
+    <string name="sensor_mode_hint">Select an external sensor to use during your workout.\nSupported features include heart rate monitoring and recording workouts directly on the device without an active connection to the watch.</string>
+
+    <!-- External Workout -->
+    <string name="external_workout_running">Workout running</string>
+    <string name="external_workout_stopped">Stopped</string>
+    <string name="external_workout_error">Error</string>
+    <string name="external_workout_stop">Stop</string>
 
     <!-- Attribution labels -->
     <string name="attribution_step_recording">Step Recording</string>

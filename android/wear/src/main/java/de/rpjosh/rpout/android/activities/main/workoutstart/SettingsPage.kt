@@ -27,6 +27,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.rpjosh.rpout.android.activities.WearPreview
+import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.ButtonDefaults
+import de.rpjosh.rpout.android.activities.theme.backgroundDisabled
+import de.rpjosh.rpout.android.shared.devices.Capability
+import de.rpjosh.rpout.android.shared.devices.Device
+import de.rpjosh.rpout.android.shared.models.ExternalDeviceType
 import de.rpjosh.rpout.android.shared.models.GPSMode
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -42,6 +48,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.clip
@@ -56,11 +63,13 @@ import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureClickInd
 import androidx.wear.compose.material3.onehandedgesture.oneHandedGesture
 import androidx.wear.compose.material3.onehandedgesture.rememberOneHandedGestureConfiguration
 import de.rpjosh.rpout.android.R
+import de.rpjosh.rpout.android.activities.main.workouttracking.screenScale
 import de.rpjosh.rpout.android.activities.theme.RPoutTheme
 import de.rpjosh.rpout.android.activities.theme.backgroundLighter
 import de.rpjosh.rpout.android.activities.theme.backgroundSelection
 import de.rpjosh.rpout.android.activities.theme.text
 import de.rpjosh.rpout.android.activities.theme.textDarker
+import de.rpjosh.rpout.android.shared.devices.DeviceType
 import de.rpjosh.rpout.android.shared.models.DismissGestureActionTracking
 import de.rpjosh.rpout.android.shared.models.MediaControlType
 import de.rpjosh.rpout.android.shared.models.PrimaryGestureActionTracking
@@ -71,11 +80,18 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
-fun SettingsPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, isVisible: Boolean = true) {
+fun SettingsPage(
+    manager: WorkoutManager,
+    gpsMode: MutableState<GPSMode>,
+    externalDeviceType: MutableState<ExternalDeviceType>, externalDevice: MutableState<Long?>,
+    availableDevices: List<Device>,
+    isVisible: Boolean = true,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val listState = remember { ScalingLazyListState() }
+    val pickerListState = remember { ScalingLazyListState(0) }
 
     val liveUpdates = remember { mutableStateOf(manager.type.liveUpdates) }
     val highSamplingInterval = remember { mutableStateOf(manager.type.useHighSamplingInterval) }
@@ -85,6 +101,8 @@ fun SettingsPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, isVisi
     val aodMode = remember { mutableStateOf(manager.type.aodMode != 0) }
     val mediaControl = remember { mutableStateOf(manager.type.getMediaControlType()) }
     val mediaControlGestures = remember { mutableStateOf(manager.type.mediaControlGestures == 1) }
+
+    var showDevicePicker by remember { mutableStateOf(false) }
 
     val color = manager.typeAccentColor.value
 
@@ -119,10 +137,78 @@ fun SettingsPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, isVisi
         }
     }
 
+    val selectedDevice = availableDevices.find { it.id == externalDevice.value }
+
+
     ScreenScaffold(
         scrollState = listState,
         timeText = {}
     ) {
+        if(showDevicePicker) {
+            ScalingLazyColumn(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(
+                    top = 40.dp * LocalConfiguration.current.screenScale(),
+                    start = 14.dp,
+                    end = 14.dp,
+                    bottom = 50.dp
+                ),
+                autoCentering = null,
+                state = pickerListState
+            ) {
+                item(key = "none-device") {
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = lerp(backgroundLighter, color, 0.15f)
+                        ),
+                        onClick = {
+                            externalDevice.value = null
+                            externalDeviceType.value = ExternalDeviceType.NONE
+                            showDevicePicker = false
+                            Thread {
+                                manager.changeSettings(
+                                    context,
+                                    externalDevice = 0,
+                                    externalDeviceType = ExternalDeviceType.NONE
+                                )
+                            }.start()
+                        }
+                    ) {
+                        Text(stringResource(R.string.sensor_deselect), color = text)
+                    }
+                }
+
+                items(availableDevices.size) { idx ->
+                    val dev = availableDevices[idx]
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = lerp(backgroundLighter, color, 0.15f)
+                        ),
+                        secondaryLabel = { Text(dev.identifier, color = text) },
+                        onClick = {
+                            externalDevice.value = dev.id
+                            if (externalDeviceType.value == ExternalDeviceType.NONE) {
+                                externalDeviceType.value = ExternalDeviceType.HEART_RATE
+                            }
+
+                            showDevicePicker = false
+                            Thread {
+                                manager.changeSettings(
+                                    context,
+                                    externalDevice = dev.id,
+                                    externalDeviceType = externalDeviceType.value
+                                )
+                            }.start()
+                        }
+                    ) {
+                        Text(dev.name, color = text)
+                    }
+                }
+            }
+        } else {
         ScalingLazyColumn(
             modifier = Modifier.fillMaxWidth(),
             state = listState,
@@ -157,6 +243,59 @@ fun SettingsPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, isVisi
                         buttons = listOf(
                             squareButton(R.drawable.ic_phone),
                             squareButton(R.drawable.outline_location_disabled_24),
+                        )
+                    )
+                }
+            }
+
+            item(key = "external-device") {
+                if (selectedDevice == null) {
+                    // Render button to select external device when no one is selected
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = lerp(backgroundLighter, color, 0.15f)
+                        ),
+                        onClick = { showDevicePicker = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.heart),
+                                contentDescription = stringResource(R.string.sensor_choose),
+                                modifier = Modifier.size(18.dp),
+                                tint = text
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(R.string.sensor_choose),
+                                fontSize = 13.sp,
+                                color = text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    ButtonToggle(
+                        iconRes = R.drawable.heart,
+                        label = selectedDevice.name,
+                        hintText = stringResource(R.string.sensor_mode_hint),
+                        accentColor = color,
+                        selectedIndex = externalDeviceType.value.id,
+                        onSelectionChanged = {
+                            externalDeviceType.value = ExternalDeviceType.fromId(it)
+                            Thread { manager.changeSettings(context, externalDeviceType = externalDeviceType.value) }.start()
+                        },
+                        onClick = { showDevicePicker = true },
+                        buttons = listOf(
+                            squareButton(R.drawable.heart),
+                            squareButton(
+                                icon = R.drawable.baseline_airplanemode_active_24,
+                                enabled = selectedDevice.getDeviceType()?.capability?.contains(Capability.OFFLINE_WORKOUT) == true
+                            )
                         )
                     )
                 }
@@ -345,7 +484,7 @@ fun SettingsPage(manager: WorkoutManager, gpsMode: MutableState<GPSMode>, isVisi
                 }
             }
         }
-    }
+    }}
 }
 
 @Composable
@@ -361,7 +500,8 @@ fun SectionHeader(id: Int, color: Color) {
 
 fun squareButton(
     icon: Int,
-    customIcon: (@Composable (tint: Color, size: Dp) -> Unit)? = null
+    customIcon: (@Composable (tint: Color, size: Dp) -> Unit)? = null,
+    enabled: Boolean = true
 ): @Composable (selected: Boolean, onClick: () -> Unit, accentColor: Color) -> Unit = { selected, onClick, accentColor ->
     val haptic = LocalHapticFeedback.current
 
@@ -370,27 +510,27 @@ fun squareButton(
             .size(36.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(
-                if (selected) backgroundLighter else Color.Transparent
+                if (selected && enabled) backgroundLighter else Color.Transparent
             )
             .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) accentColor else Color(0xFF676A70),
+                width = if (selected && enabled) 1.5.dp else 1.dp,
+                color = if (selected && enabled) accentColor else if (enabled) Color(0xFF676A70) else Color(0xFF444444),
                 shape = RoundedCornerShape(8.dp)
             )
-            .clickable {
+            .clickable(enabled = enabled) {
                 haptic.performHapticFeedback(if(selected) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                 onClick()
             },
         contentAlignment = Alignment.Center
     ) {
         if(customIcon != null) {
-            customIcon.invoke(accentColor, 21.dp)
+            customIcon.invoke(if (enabled) accentColor else backgroundDisabled, 21.dp)
         } else {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
                 modifier = Modifier.size(21.dp),
-                tint = if (selected) accentColor else textDarker
+                tint = if (selected && enabled) accentColor else if (enabled) textDarker else backgroundDisabled
             )
         }
     }
@@ -410,6 +550,7 @@ fun ButtonToggle(
     accentColor: Color,
     selectedIndex: Int,
     onSelectionChanged: (index: Int) -> Unit,
+    onClick: (() -> Unit)? = null,
     buttons: List<@Composable (selected: Boolean, onClick: () -> Unit, accentColor: Color) -> Unit>,
     additionalButtons: List<@Composable () -> Unit> = listOf()
 ) {
@@ -433,7 +574,9 @@ fun ButtonToggle(
             .clip(RoundedCornerShape(20.dp))
             .background(lerp(backgroundLighter, accentColor, 0.15f))
             .combinedClickable(
-                onClick = {},
+                onClick = {
+                    onClick?.invoke()
+                },
                 onLongClick = {
                     showHintDialog = true
                 }
@@ -531,8 +674,18 @@ fun SettingsPagePreview() {
     // Initialize dummy workout manager for tests
     val manager = WorkoutManager.forPreview()
     val gpsMode = remember { mutableStateOf(GPSMode.USE_PHONE) }
+    val externalDeviceType = remember { mutableStateOf(ExternalDeviceType.HEART_RATE) }
+    val externalDevice = remember { mutableStateOf<Long?>(1L) }
 
     RPoutTheme {
-        SettingsPage(manager, gpsMode)
+        SettingsPage(
+            manager = manager, gpsMode = gpsMode,
+            externalDeviceType = externalDeviceType,
+            externalDevice = externalDevice,
+            availableDevices = listOf(
+                Device(1, "H10", "Polar H10", DeviceType.POLAR_H10.name),
+                Device(2, "H9", "Polar 9", ""),
+            )
+        )
     }
 }

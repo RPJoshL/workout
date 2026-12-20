@@ -37,6 +37,21 @@ type DeviceData struct {
 
 	// Duration in seconds after which two points are considered as "paused"
 	PauseDuration int `json:"pausedDuration"`
+
+	// Name of the device used for the tracking
+	Device string `json:"device"`
+
+	// Name of a secondary external device used for the tracking
+	ExternalDevice string `json:"externalDevice"`
+
+	// Data type that was provided by the external device
+	ExternalDeviceSource string `json:"externalDeviceSource"`
+
+	// Location the workout was started when the points doesn't have one
+	Latitude float64 `json:"latitude"`
+
+	// Location the workout was started when the points doesn't have one
+	Longitude float64 `json:"longitude"`
 }
 
 // GpxPoint is a waypoint of a GpxFile
@@ -58,6 +73,8 @@ type GpxPoint struct {
 
 	// Heart rate
 	HeartRate int `json:"heartrate"`
+	// Heart rate from external device. This will be preferred over [HeartRate]
+	HeartRateExternal int `json:"heartRateExternal"`
 
 	// Total number of steps since the beginning of the workout
 	Steps int `json:"steps"`

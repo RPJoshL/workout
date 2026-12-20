@@ -128,7 +128,7 @@ class PhoneTracking(
 
         manager.modifyPoints { gpsPoints ->
             data.points.forEach {
-                getClosestPoint(it.unixTime, -2000, gpsPoints)?.let { p ->
+                manager.getClosestPoint(it.unixTime, -2000, gpsPoints)?.let { p ->
                     val closerDiff = abs((p.unixTime * 1000) - it.unixTime) < abs((p.unixTime * 1000) - p.refUnixTime)
 
                     if (p.latitude == 0.0f || closerDiff) {
@@ -152,27 +152,6 @@ class PhoneTracking(
         // Update UI elements
         manager.workoutData.distance.setValue(last.totalDistance.toInt(), Duration.ofSeconds(TimeHelper.getBootTimeFromUnixTime(last.unixTime)))
         manager.workoutData.speed.setValue(last.speed.toDouble(), Duration.ofSeconds(TimeHelper.getBootTimeFromUnixTime(last.unixTime)))
-    }
-
-    fun getClosestPoint(
-        unixTimeMillis: Long, allowedNegativeOffset: Long, points: MutableList<GpsWorkoutPoint>,
-        allowedPositiveOffset: Long = (allowedNegativeOffset.toFloat() * 0.4).roundToLong() * -1
-    ): GpsWorkoutPoint? {
-        var rtc: GpsWorkoutPoint? = null
-
-        points.forEach {
-            val diff = unixTimeMillis - (it.unixTime * 1000)
-            val closestDiff = abs(unixTimeMillis - ((rtc?.unixTime ?: 0) * 1000))
-
-            // We try to prefer points from the past to not have diffs between -2 and +2
-            val earlier = diff in allowedNegativeOffset..0
-            val later = diff in 0..allowedPositiveOffset
-            if ((earlier || later) && abs(diff) < closestDiff) {
-                rtc = it
-            }
-        }
-
-        return rtc
     }
 
     fun prepareExercise(context: Context, type: WorkoutType) {
@@ -252,6 +231,9 @@ class PhoneTracking(
             }
         }
     }
+
+    val nodeName: String?
+        get() = node?.displayName
 
     fun onAndroidStatusRequest(status: String) {
         when(status) {

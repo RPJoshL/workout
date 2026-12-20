@@ -91,7 +91,11 @@ import com.google.android.horologist.annotations.ExperimentalHorologistApi
 import com.google.android.horologist.health.composables.ActiveDurationText
 import de.rpjosh.rpout.android.Singleton
 import de.rpjosh.rpout.android.activities.WearPreview
+import de.rpjosh.rpout.android.activities.components.GpsStatusIndicator
+import de.rpjosh.rpout.android.activities.components.IndicatorTypes
 import de.rpjosh.rpout.android.activities.main.WorkoutFinishedActivity
+import de.rpjosh.rpout.android.shared.devices.DeviceConnectionState
+import de.rpjosh.rpout.android.shared.models.ExternalDeviceType
 import de.rpjosh.rpout.android.activities.theme.FontSourceSanseProSemibold
 import de.rpjosh.rpout.android.activities.theme.RPoutTheme
 import de.rpjosh.rpout.android.activities.theme.backgroundLighter
@@ -635,6 +639,14 @@ fun WorkoutTrackingScreen(
         )
     }
 
+    val hasGps = manager.healthSupportedCapabilities?.gps == true
+    val hasExternalDev = manager.type.getExternalDeviceType() != ExternalDeviceType.NONE
+
+    val isGpsConnected = gpsConnected.value
+    val isDevConnected = manager.workoutData.deviceState.value == DeviceConnectionState.CONNECTED
+
+    val allConnected = (!hasGps || isGpsConnected) && (!hasExternalDev || isDevConnected)
+
     AppScaffold (
         timeText = {
             if (manager.state.value == State.PAUSED) {
@@ -648,24 +660,12 @@ fun WorkoutTrackingScreen(
                         )
                     }
                 }
-            } else if (!gpsConnected.value) {
-                CurvedLayout {
-                    curvedRow {
-                        curvedComposable(modifier = CurvedModifier.padding(ArcPaddingValues(after = 6.dp))) {
-                            Icon(
-                                painter = painterResource(if(gpsConnected.value) R.drawable.gps_connected else R.drawable.gps_connecting),
-                                contentDescription = "GPS status",
-                                modifier = Modifier.size(20.dp).rotate(gpsRotation.value),
-                                tint = if (isAmbient) textDarker else manager.typeAccentColor.value
-                            )
-                        }
-                        curvedText(
-                            text = txtGpsConnecting,
-                            fontSize = 12.sp,
-                            color = if (isAmbient) textDarker else manager.typeAccentColor.value
-                        )
-                    }
-                }
+            } else if (!allConnected) {
+                val indicatorTypes = mutableListOf<IndicatorTypes>()
+                if (hasGps) indicatorTypes.add(IndicatorTypes("GPS", isGpsConnected))
+                if (hasExternalDev) indicatorTypes.add(IndicatorTypes("DEV", isDevConnected))
+
+                GpsStatusIndicator(types = indicatorTypes)
             } else {
                 TimeText()
             }
@@ -840,10 +840,13 @@ fun WorkoutTrackMainTab(
                         NotificationBox(notification, onNotificationRead)
                     }
 
+                    val isExternalDevConnected = manager.workoutData.deviceState.value == DeviceConnectionState.CONNECTED && manager.type.getExternalDeviceType() != ExternalDeviceType.NONE
+                    val displayHr = if (isExternalDevConnected) manager.workoutData.heartRateExternal else manager.workoutData.heartRate
+
                     TextWithHint(
-                        modifier = Modifier.padding(end = if(manager.workoutData.heartRate.value.value < 100) 5.dp else 0.dp),
-                        txt = manager.workoutData.heartRate.value.value.toString(),
-                        color = manager.workoutData.heartRate.color.value,
+                        modifier = Modifier.padding(end = if(displayHr.value.value < 100) 5.dp else 0.dp),
+                        txt = displayHr.value.value.toString(),
+                        color = displayHr.color.value,
                         hint = "bpm",
                         widthHintText = if(notification != null || showMediaPlayer) "122" else null
                     )
@@ -1051,6 +1054,9 @@ fun WorkoutTrackExtraTab() {
 fun BoxScope.HeartRateIndicator(manager: WorkoutManager) {
     val scale = LocalConfiguration.current.screenScale()
 
+    val isExternalDevConnected = manager.workoutData.deviceState.value == DeviceConnectionState.CONNECTED && manager.type.getExternalDeviceType() != ExternalDeviceType.NONE
+    val currentHr = if (isExternalDevConnected) manager.workoutData.heartRateExternal.value.value else manager.workoutData.heartRate.value.value
+
     CurvedLayout(modifier = Modifier
         .align(Alignment.Center)
         .rotate(90f)
@@ -1058,7 +1064,7 @@ fun BoxScope.HeartRateIndicator(manager: WorkoutManager) {
         curvedRow {
             for(i in 5 downTo 1 step 1) {
                 val col = HeartRateZone.zones[i].color
-                val currentZone = HeartRateZone.getZone(manager.workoutData.heartRate.value.value)
+                val currentZone = HeartRateZone.getZone(currentHr)
 
                 curvedComposable(modifier = CurvedModifier.padding(ArcPaddingValues(after = 3.dp)) ) {
                     Box(modifier = Modifier
@@ -1093,7 +1099,7 @@ fun BoxScope.HeartRateIndicator(manager: WorkoutManager) {
                             if (currentZone.id <= i) {
                                 // Overlay to indicate progress
                                 val next = if (i == 5) 190 else HeartRateZone.zones[i + 1].min
-                                var percentage = (next - manager.workoutData.heartRate.value.value) / (next.toDouble() - HeartRateZone.zones[i].min)
+                                var percentage = (next - currentHr) / (next.toDouble() - HeartRateZone.zones[i].min)
                                 if (currentZone.id != i) percentage = 1.0
 
                                 if (percentage > 0.2) {

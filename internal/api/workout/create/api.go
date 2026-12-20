@@ -348,7 +348,7 @@ func (a *Api) CreateNewWorkoutApi(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	workout, err := a.CreateWorkoutByApi(gpxFile, nil)
+	workout, err := a.CreateWorkoutByApi(&gpxFile, nil)
 	if err != nil {
 		err.GetErrorStruct().Write(w, r)
 		return

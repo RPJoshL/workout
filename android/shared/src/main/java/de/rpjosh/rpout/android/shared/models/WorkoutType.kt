@@ -3,7 +3,9 @@ package de.rpjosh.rpout.android.shared.models
 import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
+import de.rpjosh.rpout.android.shared.devices.Device
 import de.rpjosh.rpout.android.shared.services.TranslationService.Language
 
 /** Action to perform when the primary gesture (double pinch) was detected while tracking a workout */
@@ -55,8 +57,30 @@ enum class GPSMode(val id: Int) {
     }
 }
 
+/** How to start the workout with an external device */
+enum class ExternalDeviceType(val id: Int) {
+    NONE(0),
+    HEART_RATE(1),
+    EXTERNAL_WORKOUT(2);
+
+    companion object {
+        fun fromId(id: Int): ExternalDeviceType =
+            entries.firstOrNull { it.id == id } ?: NONE
+    }
+}
+
 @Immutable
-@Entity(tableName = "workout_type")
+@Entity(
+    tableName = "workout_type",
+    foreignKeys = [
+        ForeignKey(
+            entity = Device::class,
+            parentColumns = ["id"],
+            childColumns = ["externalDevice"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ]
+)
 data class WorkoutType(
     // Properties from the server
     @PrimaryKey val id: Long,
@@ -87,7 +111,13 @@ data class WorkoutType(
     var mediaControl: Int = 0,
     /** Whether to enable primary gesture for media control */
     @ColumnInfo(defaultValue = "1")
-    var mediaControlGestures: Int = 1
+    var mediaControlGestures: Int = 1,
+    /** Foreign key to external device used for this workout type */
+    @ColumnInfo(index = true)
+    var externalDevice: Long? = null,
+    /** Type of external device when starting workout */
+    @ColumnInfo(defaultValue = "0")
+    var externalDeviceType: Int = 0,
 ) {
     /** Copies / applies all application settings to the provided workout type  */
     fun copySettingsTo(a: WorkoutType) {
@@ -100,6 +130,14 @@ data class WorkoutType(
         a.aodMode = aodMode
         a.mediaControl = mediaControl
         a.mediaControlGestures = mediaControlGestures
+        a.externalDevice = externalDevice
+        a.externalDeviceType = externalDeviceType
+    }
+
+    fun getExternalDeviceType(): ExternalDeviceType {
+        if (externalDevice == null) return ExternalDeviceType.NONE
+
+        return ExternalDeviceType.fromId(externalDeviceType)
     }
 
     /** Returns the translated name for this type */
@@ -107,7 +145,6 @@ data class WorkoutType(
         return when(language) {
             Language.GERMAN -> nameDe
             Language.ENGLISH -> nameEn
-            else -> nameEn
         }
     }
 

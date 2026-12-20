@@ -62,7 +62,7 @@ type User struct {
 	Vo2Max int `json:"vo2Max" dbColumn:"Column:vo2_max"`
 	// Male (0) or Female (1)
 	Gender int `json:"gender" dbColumn:"Column:gender"`
-	// Weather the user enabled the dark theme instead of the light one
+	// Whether the user enabled the dark theme instead of the light one
 	DarkTheme int `json:"darkTheme" dbColumn:"Column:dark_theme"`
 	// Timezone the user specified in the last request
 	Timezone    string `json:"timezone" dbColumn:"Column:timezone,DefaultValue"`

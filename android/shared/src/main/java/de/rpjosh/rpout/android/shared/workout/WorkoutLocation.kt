@@ -30,7 +30,7 @@ class WorkoutLocation(
             // Build request constraints
             val request = CurrentLocationRequest.Builder()
                 .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
-                .setMaxUpdateAgeMillis(10 * 1000)
+                .setMaxUpdateAgeMillis(120 * 1000)
                 .setGranularity(Granularity.GRANULARITY_FINE)
                 .build()
 
