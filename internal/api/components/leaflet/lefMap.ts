@@ -199,9 +199,8 @@ export function AddLeaflet(id: string, line: Array<DPoint> | null, lines: Array<
 		],
 	}
 
-	// Workout was not tracked via GPS. We allow to update all locations at once so the user can set / update the location
-	const hasNoGpsPoints = (line?.length ?? 3) <= 2
-	if (hasNoGpsPoints) {
+	// Workout was not tracked via GPS / has only a single point. We allow to update all locations at once so the user can set / update the location
+	if ((line?.length ?? 0) < 3) {
 		additionalOptions.contextmenuItems.push(
 			{
 				text: 'Set location',
@@ -443,7 +442,21 @@ type TrackElements = {
  */
 function displayLine(points: Array<DPoint> | null, map: L.Map, control: L.Control.Layers) {
 	// Nothing to do
-	if (points == null || points.length < 2) return
+	if (points == null || points.length == 0) {
+		return
+	} else if (points.length == 1) {
+		// Add start pointer
+		const first = points[0];
+		const circle = L.circleMarker([first.Latitude, first.Longitude], {
+			color: "blue",
+			radius: 8,
+		})
+
+		map.addLayer(circle.bindTooltip("Start"))
+		map.setView([first.Latitude, first.Longitude], 14);
+
+		return
+	}
 
 	const polyLineProperties: L.PolylineOptions = {
 		weight: 5,
@@ -726,19 +739,19 @@ function displayLine(points: Array<DPoint> | null, map: L.Map, control: L.Contro
 
 	// Add last point marker
 	const last = points[points.length - 1]
-	const firstCircle = L.circleMarker([last.Latitude, last.Longitude], {
+	const lastCircle = L.circleMarker([last.Latitude, last.Longitude], {
 		color: "red",
 		radius: 8,
 	})
-	group.addLayer(firstCircle.addTo(map).bindTooltip("End"),);
+	group.addLayer(lastCircle.addTo(map).bindTooltip("End"),);
 		
 	// Add start pointer
 	const first = points[0];
-	const lastCircle = L.circleMarker([first.Latitude, first.Longitude], {
+	const firstCircle = L.circleMarker([first.Latitude, first.Longitude], {
 		color: "blue",
 		radius: 8,
 	})
-	group.addLayer(lastCircle.addTo(map).bindTooltip("Start"));
+	group.addLayer(firstCircle.addTo(map).bindTooltip("Start"));
 		
 	let lastZoom = map.getZoom()
 	map.on("zoomend", () => {

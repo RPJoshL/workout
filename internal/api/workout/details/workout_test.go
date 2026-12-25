@@ -41,6 +41,22 @@ func TestModifyLocation(t *testing.T) {
 	errApi := api.PatchWorkoutLocation(workout.Id, 48.99999, 11.99999)
 	assert.NoError(t, errApi)
 
+	// Only the first point of the part should have been updated. All other
+	// points are reset to 0/0
+	updated := []models.WorkoutDetails{}
+	sel := api.R().Db.Struct.QuerySlice(&updated)
+	sel.Where().Column(models.WorkoutDetails_WorkoutId, "=", workout.Id).Add()
+	sel.OrderBy("", models.WorkoutDetails_Id, "ASC")
+	assert.NoError(t, sel.Run())
+
+	assert.Equal(t, 3, len(updated), "Unexpected amount of workout details")
+	assert.Equal(t, 48.99999, updated[0].Latitude, "First point should be updated")
+	assert.Equal(t, 11.99999, updated[0].Longitude, "First point should be updated")
+	assert.Equal(t, float64(0), updated[1].Latitude, "Second point should be reset")
+	assert.Equal(t, float64(0), updated[1].Longitude, "Second point should be reset")
+	assert.Equal(t, float64(0), updated[2].Latitude, "Third point should be reset")
+	assert.Equal(t, float64(0), updated[2].Longitude, "Third point should be reset")
+
 	// 3 other workouts with different lat/lon
 	workout2 := models.Workout{
 		Id:     1002,

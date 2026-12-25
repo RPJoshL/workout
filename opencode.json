@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "bash": {
+      "*": "ask",
+      "make run-db": "allow",
+       ". ./scripts/secrets_test": "allow"
+    }
+  }
+}

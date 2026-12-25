@@ -190,6 +190,7 @@ func (api *Api) PatchWorkoutLocation(id int, newLat, newLon float64) errors.Erro
 					wd.part
 				FROM workout_details wd
 				WHERE wd.workout_id = ?
+				 AND (wd.latitude != 0 OR wd.longitude != 0) 
 			) dd GROUP BY dd.part
 		) dd;
 	`, id); err != nil {
@@ -205,10 +206,20 @@ func (api *Api) PatchWorkoutLocation(id int, newLat, newLon float64) errors.Erro
 		return err
 	}
 
-	if _, err := api.R().Db.Db.Exec(
-		"UPDATE workout_details SET latitude = ?, longitude = ? WHERE workout_id = ?",
-		newLat, newLon, id,
-	); err != nil {
+	// Only set the location for the first point. All other points are getting
+	// a "null" location. That's the same logic as for workouts tracked without GPS points
+	if _, err := api.R().Db.Db.Exec(`
+		UPDATE workout_details wd
+		LEFT JOIN (
+			SELECT MIN(id) AS id
+			FROM workout_details
+			WHERE workout_id = ?
+		) first_points ON first_points.id = wd.id
+		SET
+			wd.latitude = IF(first_points.id IS NULL, 0, ?),
+			wd.longitude = IF(first_points.id IS NULL, 0, ?)
+		WHERE wd.workout_id = ?
+	`, id, newLat, newLon, id); err != nil {
 		return errors.InternalError().Log("Failed to modify location of workut %d", err, api, id)
 	}
 

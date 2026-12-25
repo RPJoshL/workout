@@ -692,8 +692,14 @@ func formatDuration(duration int) string {
 
 func (w *WorkouDetails) getPoints(a *Api) (rtc []leaflet.Point) {
 	for _, d := range w.DownsampledDetails {
+		if d.Latitude == 0 && d.Longitude == 0 {
+			continue
+		}
+
+		// Tooltip content
 		buf := new(bytes.Buffer)
 		a.GetPointTooltip(&d).Render(context.Background(), buf)
+
 		rtc = append(rtc, leaflet.Point{
 			Latitude: d.Latitude,
 			Longitude: d.Longitude,
